@@ -193,11 +193,11 @@ export async function getDashboardSummary(req: Request, res: Response, next: Nex
       .reduce((s, t) => s + txToMvr(t), 0);
 
     const incomeChangePct =
-      prevIncome > 0 ? Number((((totalIncome - prevIncome) / prevIncome) * 100).toFixed(1)) : 12.4;
+      prevIncome > 0 ? Number((((totalIncome - prevIncome) / prevIncome) * 100).toFixed(1)) : 0;
     const expenseChangePct =
       prevExpenses > 0
         ? Number((((totalExpenses - prevExpenses) / prevExpenses) * 100).toFixed(1))
-        : -4.2;
+        : 0;
 
     // 6-Month Cashflow Trend in MVR (Base)
     const cashflowTrend: Array<{ month: string; income: number; expenses: number; net: number }> = [];
@@ -339,14 +339,20 @@ export async function getCashflowAnalytics(req: Request, res: Response, next: Ne
     const endDate = req.query.endDate as string | undefined;
     const { start, end } = resolveDateRange(range, startDate, endDate);
 
-    const transactions = await prisma.transaction.findMany({
-      where: {
-        userId,
-        date: { gte: start, lte: end },
-      },
-      include: { account: { select: { currency: true } } },
-      orderBy: { date: 'asc' },
-    });
+    const [transactions, activeAccounts] = await Promise.all([
+      prisma.transaction.findMany({
+        where: {
+          userId,
+          date: { gte: start, lte: end },
+        },
+        include: { account: { select: { currency: true } } },
+        orderBy: { date: 'asc' },
+      }),
+      prisma.account.findMany({
+        where: { userId, isActive: true },
+        select: { balance: true, currency: true, type: true },
+      }),
+    ]);
 
     const txToMvr = (tx: { amount: number; currency?: string | null; account?: { currency: string } | null }) =>
       toMVR(tx.amount, tx.currency || tx.account?.currency || 'MVR', rate);
@@ -366,10 +372,18 @@ export async function getCashflowAnalytics(req: Request, res: Response, next: Ne
       if (tx.type === 'EXPENSE') buckets[key].expenses += txToMvr(tx);
     }
 
-    let runningSavings = 420000;
+    const currentTotalLiquidMvr = activeAccounts
+      .filter((a) => !['CREDIT_CARD', 'LOAN'].includes(a.type) && a.balance > 0)
+      .reduce((sum, a) => sum + toMVR(a.balance, a.currency, rate), 0);
+
+    const periodNetGain = Object.values(buckets).reduce(
+      (sum, b) => sum + Math.max(0, b.income - b.expenses),
+      0
+    );
+    let runningSavings = Math.max(0, currentTotalLiquidMvr - periodNetGain);
     const timeline = Object.values(buckets).map((b) => {
       const net = b.income - b.expenses;
-      runningSavings += Math.max(0, net * 0.65);
+      runningSavings = Math.max(0, runningSavings + net);
       return {
         label: b.label,
         income: Number(b.income.toFixed(2)),

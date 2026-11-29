@@ -9,6 +9,9 @@ import {
   EyeOff,
   ChevronRight,
   Landmark,
+  Brain,
+  AlertTriangle,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -19,7 +22,14 @@ import {
   Tooltip,
 } from 'recharts';
 import { useAuth } from '../context/AuthContext';
-import api, { Account, Transaction, SavingsGoal, Bill, Category } from '../services/api';
+import api, {
+  Account,
+  Transaction,
+  SavingsGoal,
+  Bill,
+  Category,
+  MLInsightsResponse,
+} from '../services/api';
 import {
   Card,
   Badge,
@@ -89,6 +99,7 @@ export default function DashboardPage() {
   const navigate = useNavigate();
 
   const [data, setData] = useState<DashboardData | null>(null);
+  const [mlInsights, setMlInsights] = useState<MLInsightsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedAccountId, setSelectedAccountId] = useState('ALL');
   const [quickRate, setQuickRate] = useState('');
@@ -98,10 +109,16 @@ export default function DashboardPage() {
   useEffect(() => {
     async function fetchDashboard() {
       try {
-        const res = await api.get('/analytics/dashboard');
+        const [res, mlRes] = await Promise.all([
+          api.get('/analytics/dashboard'),
+          api.get('/ml/insights').catch(() => ({ data: null })),
+        ]);
         if (res.data.success) {
           setData(res.data);
           setQuickRate(String(res.data.metrics?.usdToMvrRate || user?.usdToMvrRate || 18.45));
+        }
+        if (mlRes.data?.success) {
+          setMlInsights(mlRes.data);
         }
       } catch (err) {
         console.error('Failed to load dashboard:', err);
@@ -445,8 +462,8 @@ export default function DashboardPage() {
               <p className="text-xl sm:text-2xl font-bold text-white font-display tabular-nums">
                 <AnimatedNumber value={netWorth} currency="MVR" hide={hide} />
               </p>
-              <p className="text-xs text-zinc-500 mt-0.5 tabular-nums">
-                ≈ <AnimatedNumber value={netWorth / liveRate} currency="$" suffix=" USD" hide={hide} /> • {accounts.length} accounts
+              <p className="text-[11px] sm:text-xs text-zinc-500 mt-0.5 tabular-nums truncate">
+                ≈ <AnimatedNumber value={netWorth / liveRate} currency="$" suffix=" USD" hide={hide} /> • {accounts.length} {accounts.length === 1 ? 'account' : 'accounts'}
               </p>
             </div>
           </Card>
@@ -466,12 +483,12 @@ export default function DashboardPage() {
           }
         />
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
           {accounts.slice(0, 5).map((acc) => (
             <div
               key={acc.id}
               onClick={() => navigate('/accounts')}
-              className="faisaa-card p-3.5 rounded-xl bg-[#111218] border border-white/[0.06] hover:border-white/[0.15] transition-colors cursor-pointer flex flex-col justify-between gap-2.5"
+              className="faisaa-card p-3 sm:p-3.5 rounded-xl bg-[#111218] border border-white/[0.06] hover:border-white/[0.15] transition-colors cursor-pointer flex flex-col justify-between gap-2.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -494,7 +511,7 @@ export default function DashboardPage() {
                   </span>
                 </div>
               </div>
-              <div>
+              <div className="flex items-baseline justify-between sm:block">
                 <p
                   className={`text-sm font-bold tabular-nums ${
                     acc.balance < 0 ? 'text-rose-400' : 'text-white'
@@ -517,10 +534,185 @@ export default function DashboardPage() {
         </div>
       )}
 
+      {/* On-Device Privacy-First ML Section: Holt-Winters Forecaster & Anomaly Radar */}
+      {mlInsights && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Holt-Winters 30-Day & End-of-Month Balance Forecaster */}
+          <Card className="lg:col-span-7 border-indigo-500/25 bg-gradient-to-br from-indigo-500/[0.06] via-[#111218] to-transparent">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shrink-0">
+                  <Brain className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-xs sm:text-sm font-bold text-white">
+                      Holt-Winters Cashflow & Balance Forecaster
+                    </h3>
+                    <Badge variant="purple">100% On-Device ML</Badge>
+                  </div>
+                  <p className="text-[11px] text-zinc-400">
+                    Double exponential smoothing with day-of-week seasonality + scheduled bills
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => navigate('/analytics')}
+                className="text-xs text-indigo-400 hover:text-indigo-300 font-medium flex items-center gap-1 cursor-pointer self-start sm:self-auto"
+              >
+                Forecast chart <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+              <div>
+                <span className="text-[11px] text-zinc-400 block">
+                  Projected End-of-Month Balance
+                </span>
+                <p
+                  className={`text-base sm:text-lg font-bold font-display tabular-nums mt-0.5 ${
+                    mlInsights.forecast.projectedEndOfMonthBalanceMvr >= 0
+                      ? 'text-emerald-400'
+                      : 'text-rose-400'
+                  }`}
+                >
+                  <AnimatedNumber
+                    value={mlInsights.forecast.projectedEndOfMonthBalanceMvr}
+                    currency="MVR"
+                    hide={hide}
+                  />
+                </p>
+                <span className="text-[10px] text-zinc-500 block mt-0.5">
+                  Daily discretionary burn:{' '}
+                  {formatCurrency(
+                    mlInsights.forecast.dailyDiscretionaryBurnRateMvr,
+                    'MVR',
+                    hide
+                  )}
+                  /d
+                </span>
+              </div>
+
+              <div>
+                <span className="text-[11px] text-zinc-400 block">
+                  30-Day Balance Projection
+                </span>
+                <p className="text-base sm:text-lg font-bold text-white font-display tabular-nums mt-0.5">
+                  <AnimatedNumber
+                    value={mlInsights.forecast.projected30DayBalanceMvr}
+                    currency="MVR"
+                    hide={hide}
+                  />
+                </p>
+                <span className="text-[10px] text-zinc-500 block mt-0.5 tabular-nums">
+                  90% CI:{' '}
+                  {formatCurrency(mlInsights.forecast.confidence90RangeMvr[0], 'MVR', hide)} –{' '}
+                  {formatCurrency(mlInsights.forecast.confidence90RangeMvr[1], 'MVR', hide)}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-[11px] text-zinc-400 block">
+                  30-Day Scheduled Commitments
+                </span>
+                <p className="text-base sm:text-lg font-bold text-amber-400 font-display tabular-nums mt-0.5">
+                  <AnimatedNumber
+                    value={mlInsights.forecast.scheduledBillsNext30DaysMvr}
+                    currency="MVR"
+                    hide={hide}
+                  />
+                </p>
+                <span className="text-[10px] text-zinc-500 block mt-0.5">
+                  Peak spend days:{' '}
+                  {Object.entries(mlInsights.forecast.dayOfWeekMultipliers)
+                    .sort((a, b) => b[1] - a[1])
+                    .slice(0, 2)
+                    .map(([d, mult]) => `${d} (${mult}x)`)
+                    .join(', ')}
+                </span>
+              </div>
+            </div>
+          </Card>
+
+          {/* Unsupervised Spending Anomaly & Duplicate Charge Detector */}
+          <Card className="lg:col-span-5 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle
+                    className={`w-4 h-4 ${
+                      mlInsights.anomalies.length > 0 ? 'text-amber-400' : 'text-emerald-400'
+                    }`}
+                  />
+                  <h3 className="text-xs sm:text-sm font-bold text-white">
+                    Unsupervised Anomaly & Duplicate Radar
+                  </h3>
+                </div>
+                <Badge variant={mlInsights.anomalies.length > 0 ? 'warning' : 'success'}>
+                  {mlInsights.anomalies.length === 0
+                    ? 'All Clear'
+                    : `${mlInsights.anomalies.length} Flagged`}
+                </Badge>
+              </div>
+
+              {mlInsights.anomalies.length === 0 ? (
+                <div className="p-4 rounded-xl bg-emerald-500/[0.05] border border-emerald-500/20 flex items-center gap-3">
+                  <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
+                  <div>
+                    <p className="text-xs font-semibold text-white">
+                      No statistical spending outliers or duplicate charges
+                    </p>
+                    <p className="text-[11px] text-zinc-400 mt-0.5">
+                      Modified Z-Score (MAD) & 24h temporal duplicate scan checked{' '}
+                      {mlInsights.modelMetadata.trainingSampleCount} recent transactions locally.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
+                  {mlInsights.anomalies.slice(0, 3).map((anom) => (
+                    <div
+                      key={anom.id}
+                      onClick={() => navigate('/analytics')}
+                      className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.07] hover:border-amber-500/40 transition-colors cursor-pointer flex items-start justify-between gap-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-semibold text-white truncate">
+                            {anom.payee}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                              anom.type === 'POTENTIAL_DUPLICATE'
+                                ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                                : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                            }`}
+                          >
+                            {anom.type === 'POTENTIAL_DUPLICATE'
+                              ? '24h Duplicate'
+                              : `${anom.multipleOfNormal}x Normal (Z=${anom.zScore})`}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                          {anom.explanation}
+                        </p>
+                      </div>
+                      <span className="text-xs font-bold text-rose-400 tabular-nums shrink-0">
+                        {formatCurrency(anom.amount, anom.currency, hide)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Card>
+        </div>
+      )}
+
       {/* Charts Row: Minimalist Cashflow + Category Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <Card className="lg:col-span-8">
-          <div className="flex items-center justify-between mb-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 mb-5">
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-semibold text-white">Cashflow</h3>

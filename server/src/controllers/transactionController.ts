@@ -323,27 +323,31 @@ export async function createTransaction(req: Request, res: Response, next: NextF
       }
     }
 
+    const rate = Number(req.user!.usdToMvrRate || 15.42);
+    const txCurrency = parsed.currency || account.currency || 'MVR';
+    const accCurrency = account.currency || 'MVR';
+    const accountDelta = getTransferConvertedAmount(txCurrency, accCurrency, parsed.amount, rate);
+
     const created = await prisma.$transaction(async (tx) => {
       // 1. Update account balance(s)
       if (parsed.type === 'INCOME') {
         await tx.account.update({
           where: { id: account.id },
-          data: { balance: { increment: parsed.amount } },
+          data: { balance: { increment: accountDelta } },
         });
       } else if (parsed.type === 'EXPENSE') {
         await tx.account.update({
           where: { id: account.id },
-          data: { balance: { decrement: parsed.amount } },
+          data: { balance: { decrement: accountDelta } },
         });
       } else if (parsed.type === 'TRANSFER') {
-        const rate = Number(req.user!.usdToMvrRate || 15.42);
         const creditAmount = destAcc
-          ? getTransferConvertedAmount(account.currency, destAcc.currency, parsed.amount, rate)
+          ? getTransferConvertedAmount(txCurrency, destAcc.currency, parsed.amount, rate)
           : parsed.amount;
 
         await tx.account.update({
           where: { id: account.id },
-          data: { balance: { decrement: parsed.amount } },
+          data: { balance: { decrement: accountDelta } },
         });
         if (parsed.transferToAccountId) {
           await tx.account.update({
@@ -362,8 +366,8 @@ export async function createTransaction(req: Request, res: Response, next: NextF
           categoryId: parsed.categoryId || null,
           type: parsed.type,
           amount: parsed.amount,
-          currency: account.currency || 'MVR',
-          exchangeRateUsed: Number(req.user!.usdToMvrRate || 15.42),
+          currency: txCurrency,
+          exchangeRateUsed: rate,
           payee: parsed.payee,
           description: parsed.description || null,
           notes: parsed.notes || null,
@@ -402,13 +406,12 @@ export async function createTransaction(req: Request, res: Response, next: NextF
       });
     });
 
-    const rate = Number(req.user!.usdToMvrRate || 15.42);
     if (parsed.type === 'EXPENSE' && parsed.categoryId) {
       await checkBudgetThresholdAndNotify(userId, parsed.categoryId, parsed.date, rate);
     }
 
     // Send non-blocking Telegram notification for new transaction
-    const sym = account.currency === 'USD' ? '$' : 'MVR ';
+    const sym = txCurrency === 'USD' ? '$' : 'MVR ';
     sendTelegramNotification(
       req.user!,
       `New ${parsed.type}: ${parsed.payee}`,
@@ -483,30 +486,35 @@ export async function updateTransaction(req: Request, res: Response, next: NextF
     }
 
     const updated = await prisma.$transaction(async (tx) => {
+      const oldRate = existing.exchangeRateUsed || Number(req.user!.usdToMvrRate || 15.42);
+      const oldFromAcc = await tx.account.findUnique({ where: { id: existing.accountId } });
+      const oldTxCurrency = existing.currency || oldFromAcc?.currency || 'MVR';
+      const oldFromDelta = oldFromAcc
+        ? getTransferConvertedAmount(oldTxCurrency, oldFromAcc.currency, existing.amount, oldRate)
+        : existing.amount;
+
       // 1. Reverse old balance effect
       if (existing.type === 'INCOME') {
         await tx.account.update({
           where: { id: existing.accountId },
-          data: { balance: { decrement: existing.amount } },
+          data: { balance: { decrement: oldFromDelta } },
         });
       } else if (existing.type === 'EXPENSE') {
         await tx.account.update({
           where: { id: existing.accountId },
-          data: { balance: { increment: existing.amount } },
+          data: { balance: { increment: oldFromDelta } },
         });
       } else if (existing.type === 'TRANSFER') {
-        const rate = existing.exchangeRateUsed || Number(req.user!.usdToMvrRate || 15.42);
-        const oldFromAcc = await tx.account.findUnique({ where: { id: existing.accountId } });
         const oldToAcc = existing.transferToAccountId
           ? await tx.account.findUnique({ where: { id: existing.transferToAccountId } })
           : null;
-        const oldCredit = oldFromAcc && oldToAcc
-          ? getTransferConvertedAmount(oldFromAcc.currency, oldToAcc.currency, existing.amount, rate)
+        const oldCredit = oldToAcc
+          ? getTransferConvertedAmount(oldTxCurrency, oldToAcc.currency, existing.amount, oldRate)
           : existing.amount;
 
         await tx.account.update({
           where: { id: existing.accountId },
-          data: { balance: { increment: existing.amount } },
+          data: { balance: { increment: oldFromDelta } },
         });
         if (existing.transferToAccountId) {
           await tx.account.update({
@@ -524,30 +532,35 @@ export async function updateTransaction(req: Request, res: Response, next: NextF
           ? parsed.transferToAccountId
           : existing.transferToAccountId;
 
+      const newFromAcc = await tx.account.findUnique({ where: { id: newAccountId } });
+      const newCurrency = parsed.currency || (parsed.accountId && newFromAcc ? newFromAcc.currency : existing.currency) || 'MVR';
+      const currentRate = Number(req.user!.usdToMvrRate || 15.42);
+      const newFromDelta = newFromAcc
+        ? getTransferConvertedAmount(newCurrency, newFromAcc.currency, newAmount, currentRate)
+        : newAmount;
+
       // 2. Apply new balance effect
       if (newType === 'INCOME') {
         await tx.account.update({
           where: { id: newAccountId },
-          data: { balance: { increment: newAmount } },
+          data: { balance: { increment: newFromDelta } },
         });
       } else if (newType === 'EXPENSE') {
         await tx.account.update({
           where: { id: newAccountId },
-          data: { balance: { decrement: newAmount } },
+          data: { balance: { decrement: newFromDelta } },
         });
       } else if (newType === 'TRANSFER') {
-        const rate = Number(req.user!.usdToMvrRate || 15.42);
-        const newFromAcc = await tx.account.findUnique({ where: { id: newAccountId } });
         const newToAcc = newTransferToId
           ? await tx.account.findUnique({ where: { id: newTransferToId } })
           : null;
-        const newCredit = newFromAcc && newToAcc
-          ? getTransferConvertedAmount(newFromAcc.currency, newToAcc.currency, newAmount, rate)
+        const newCredit = newToAcc
+          ? getTransferConvertedAmount(newCurrency, newToAcc.currency, newAmount, currentRate)
           : newAmount;
 
         await tx.account.update({
           where: { id: newAccountId },
-          data: { balance: { decrement: newAmount } },
+          data: { balance: { decrement: newFromDelta } },
         });
         if (newTransferToId) {
           await tx.account.update({
@@ -583,6 +596,8 @@ export async function updateTransaction(req: Request, res: Response, next: NextF
           categoryId: parsed.categoryId !== undefined ? parsed.categoryId : existing.categoryId,
           type: newType,
           amount: newAmount,
+          currency: newCurrency,
+          exchangeRateUsed: currentRate,
           payee: parsed.payee !== undefined ? parsed.payee : existing.payee,
           description: parsed.description !== undefined ? parsed.description : existing.description,
           notes: parsed.notes !== undefined ? parsed.notes : existing.notes,
@@ -626,29 +641,34 @@ export async function deleteTransaction(req: Request, res: Response, next: NextF
     }
 
     await prisma.$transaction(async (tx) => {
+      const rate = existing.exchangeRateUsed || Number(req.user!.usdToMvrRate || 15.42);
+      const oldFromAcc = await tx.account.findUnique({ where: { id: existing.accountId } });
+      const oldTxCurrency = existing.currency || oldFromAcc?.currency || 'MVR';
+      const oldFromDelta = oldFromAcc
+        ? getTransferConvertedAmount(oldTxCurrency, oldFromAcc.currency, existing.amount, rate)
+        : existing.amount;
+
       if (existing.type === 'INCOME') {
         await tx.account.update({
           where: { id: existing.accountId },
-          data: { balance: { decrement: existing.amount } },
+          data: { balance: { decrement: oldFromDelta } },
         });
       } else if (existing.type === 'EXPENSE') {
         await tx.account.update({
           where: { id: existing.accountId },
-          data: { balance: { increment: existing.amount } },
+          data: { balance: { increment: oldFromDelta } },
         });
       } else if (existing.type === 'TRANSFER') {
-        const rate = existing.exchangeRateUsed || Number(req.user!.usdToMvrRate || 15.42);
-        const oldFromAcc = await tx.account.findUnique({ where: { id: existing.accountId } });
         const oldToAcc = existing.transferToAccountId
           ? await tx.account.findUnique({ where: { id: existing.transferToAccountId } })
           : null;
-        const oldCredit = oldFromAcc && oldToAcc
-          ? getTransferConvertedAmount(oldFromAcc.currency, oldToAcc.currency, existing.amount, rate)
+        const oldCredit = oldToAcc
+          ? getTransferConvertedAmount(oldTxCurrency, oldToAcc.currency, existing.amount, rate)
           : existing.amount;
 
         await tx.account.update({
           where: { id: existing.accountId },
-          data: { balance: { increment: existing.amount } },
+          data: { balance: { increment: oldFromDelta } },
         });
         if (existing.transferToAccountId) {
           await tx.account.update({
@@ -688,16 +708,41 @@ export async function duplicateTransaction(req: Request, res: Response, next: Ne
     }
 
     const duplicated = await prisma.$transaction(async (tx) => {
+      const rate = existing.exchangeRateUsed || Number(req.user!.usdToMvrRate || 15.42);
+      const fromAcc = await tx.account.findUnique({ where: { id: existing.accountId } });
+      const txCurrency = existing.currency || fromAcc?.currency || 'MVR';
+      const fromDelta = fromAcc
+        ? getTransferConvertedAmount(txCurrency, fromAcc.currency, existing.amount, rate)
+        : existing.amount;
+
       if (existing.type === 'INCOME') {
         await tx.account.update({
           where: { id: existing.accountId },
-          data: { balance: { increment: existing.amount } },
+          data: { balance: { increment: fromDelta } },
         });
       } else if (existing.type === 'EXPENSE') {
         await tx.account.update({
           where: { id: existing.accountId },
-          data: { balance: { decrement: existing.amount } },
+          data: { balance: { decrement: fromDelta } },
         });
+      } else if (existing.type === 'TRANSFER') {
+        const toAcc = existing.transferToAccountId
+          ? await tx.account.findUnique({ where: { id: existing.transferToAccountId } })
+          : null;
+        const creditAmount = toAcc
+          ? getTransferConvertedAmount(txCurrency, toAcc.currency, existing.amount, rate)
+          : existing.amount;
+
+        await tx.account.update({
+          where: { id: existing.accountId },
+          data: { balance: { decrement: fromDelta } },
+        });
+        if (existing.transferToAccountId) {
+          await tx.account.update({
+            where: { id: existing.transferToAccountId },
+            data: { balance: { increment: creditAmount } },
+          });
+        }
       }
 
       const copy = await tx.transaction.create({
@@ -708,6 +753,8 @@ export async function duplicateTransaction(req: Request, res: Response, next: Ne
           categoryId: existing.categoryId,
           type: existing.type,
           amount: existing.amount,
+          currency: txCurrency,
+          exchangeRateUsed: rate,
           payee: `${existing.payee}`,
           description: existing.description,
           notes: existing.notes,

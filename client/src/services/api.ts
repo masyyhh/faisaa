@@ -18,6 +18,7 @@ export interface User {
   telegramEnabled: boolean;
   telegramBotToken: string | null;
   telegramChatId: string | null;
+  hasPendingTelegramLink?: boolean;
   hideBalances: boolean;
   createdAt: string | Date;
 }
@@ -269,6 +270,188 @@ export interface LoansResponse {
   summary: LoanSummary;
 }
 
+export interface ShoppingListItem {
+  id: string;
+  listId: string;
+  userId: string;
+  name: string;
+  quantity: number;
+  unit?: string | null;
+  estimatedPrice: number;
+  actualPrice?: number | null;
+  isChecked: boolean;
+  notes?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ShoppingList {
+  id: string;
+  userId: string;
+  name: string;
+  store?: string | null;
+  currency: 'MVR' | 'USD';
+  accountId?: string | null;
+  categoryId?: string | null;
+  status: 'ACTIVE' | 'COMPLETED' | 'ARCHIVED';
+  transactionId?: string | null;
+  color: string;
+  icon: string;
+  notes?: string | null;
+  items: ShoppingListItem[];
+  account?: Account | null;
+  category?: Category | null;
+  estimatedTotal: number;
+  checkedTotal: number;
+  uncheckedTotal: number;
+  estimatedTotalMvr: number;
+  checkedTotalMvr: number;
+  checkedCount: number;
+  totalCount: number;
+  progressPercentage: number;
+  categoryBudget?: {
+    budgeted: number;
+    spent: number;
+    remaining: number;
+  } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ShoppingListsSummary {
+  activeListsCount: number;
+  completedListsCount: number;
+  totalPlannedMvr: number;
+  totalInCartMvr: number;
+  totalActiveItems: number;
+  totalCheckedItems: number;
+}
+
+export interface CategoryPrediction {
+  categoryId: string;
+  categoryName: string;
+  confidence: number;
+  source: 'naive_bayes_user_history' | 'naive_bayes_prior';
+  topCandidates: Array<{
+    categoryId: string;
+    categoryName: string;
+    probability: number;
+  }>;
+}
+
+export interface LocalShopProduct {
+  id: string;
+  name: string;
+  nameDhivehi?: string | null;
+  brand?: string | null;
+  price: number;
+  currency: 'MVR' | 'USD';
+  unit?: string | null;
+  storeName: string;
+  source: 'agumagu_trade_gov' | 'aguheyo';
+  sourceLabel: string;
+  url?: string | null;
+  imageUrl?: string | null;
+  inStock: boolean;
+  categoryName?: string | null;
+}
+
+export interface ShoppingItemPrediction {
+  predictedPrice: number | null;
+  currency: 'MVR' | 'USD';
+  predictedUnit: string | null;
+  predictedStore: string | null;
+  categoryPrediction: CategoryPrediction | null;
+  sampleSize: number;
+  confidence: number;
+}
+
+export interface SpendingAnomaly {
+  id: string;
+  transactionId: string;
+  type: 'STATISTICAL_OUTLIER' | 'POTENTIAL_DUPLICATE';
+  severity: 'HIGH' | 'MEDIUM';
+  payee: string;
+  amount: number;
+  currency: string;
+  amountMvr: number;
+  date: string;
+  categoryName: string;
+  zScore: number;
+  baselineMedianMvr: number;
+  multipleOfNormal: number;
+  explanation: string;
+}
+
+export interface DailyForecastPoint {
+  date: string;
+  dayLabel: string;
+  isHistorical: boolean;
+  actualExpense?: number;
+  actualBalance?: number;
+  predictedDiscretionaryExpense: number;
+  scheduledBillsExpense: number;
+  scheduledRecurringIncome: number;
+  projectedBalance: number;
+  lowerBound90: number;
+  upperBound90: number;
+}
+
+export interface HoltWintersForecastResult {
+  currentBalanceMvr: number;
+  projectedEndOfMonthBalanceMvr: number;
+  projected30DayBalanceMvr: number;
+  projectedEndOfMonthDiscretionaryMvr: number;
+  scheduledBillsNext30DaysMvr: number;
+  scheduledIncomeNext30DaysMvr: number;
+  dailyDiscretionaryBurnRateMvr: number;
+  trendSlopePerDayMvr: number;
+  confidence90RangeMvr: [number, number];
+  dayOfWeekMultipliers: Record<string, number>;
+  timeline: DailyForecastPoint[];
+  categoryExhaustionForecasts: Array<{
+    categoryId: string;
+    categoryName: string;
+    budgetAmount: number;
+    spentSoFar: number;
+    projectedMonthEndSpend: number;
+    projectedOverrunAmount: number;
+    estimatedExhaustionDate: string | null;
+    status: 'SAFE' | 'AT_RISK' | 'PROJECTED_OVERRUN';
+  }>;
+}
+
+export interface DiscoveredSubscription {
+  merchantName: string;
+  normalizedKey: string;
+  frequency: 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY' | 'QUARTERLY';
+  averageAmount: number;
+  currency: string;
+  amountStdDev: number;
+  occurrenceCount: number;
+  avgIntervalDays: number;
+  lastChargedDate: string;
+  nextPredictedDate: string;
+  categoryId: string | null;
+  categoryName: string;
+  accountId: string | null;
+  confidence: number;
+  isVariableAmount: boolean;
+}
+
+export interface MLInsightsResponse {
+  success: boolean;
+  anomalies: SpendingAnomaly[];
+  forecast: HoltWintersForecastResult;
+  discoveredSubscriptions: DiscoveredSubscription[];
+  modelMetadata: {
+    privacyMode: string;
+    trainingSampleCount: number;
+    categoriesCount: number;
+    generatedAt: string;
+  };
+}
+
 export interface ApiResponse<T = any> {
   success: boolean;
   message?: string;
@@ -284,6 +467,7 @@ const api = axios.create({
   withCredentials: true, // Enables browser to automatically transmit secure httpOnly cookies
   headers: {
     'Content-Type': 'application/json',
+    'X-Requested-With': 'FaisaaApp',
   },
 });
 

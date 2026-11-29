@@ -11,9 +11,11 @@ import {
   Droplet,
   Tv,
   TrendingUp,
+  Sparkles,
+  Brain,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import api, { Bill, Account, Category } from '../services/api';
+import api, { Bill, Account, Category, DiscoveredSubscription } from '../services/api';
 
 export interface BillWithVariable extends Bill {
   isVariable?: boolean;
@@ -49,6 +51,8 @@ export default function BillsPage() {
   });
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [discoveredSubscriptions, setDiscoveredSubscriptions] = useState<DiscoveredSubscription[]>([]);
+  const [addingDiscoveredKey, setAddingDiscoveredKey] = useState<string | null>(null);
   const [filterTab, setFilterTab] = useState('ALL');
   const [loading, setLoading] = useState(true);
 
@@ -77,10 +81,11 @@ export default function BillsPage() {
   const loadBills = useCallback(async () => {
     setLoading(true);
     try {
-      const [bRes, aRes, cRes] = await Promise.all([
+      const [bRes, aRes, cRes, mlRes] = await Promise.all([
         api.get('/bills'),
         api.get('/accounts'),
         api.get('/categories'),
+        api.get('/ml/insights').catch(() => ({ data: { discoveredSubscriptions: [] } })),
       ]);
       if (bRes.data.success) {
         setBills(bRes.data.bills || []);
@@ -88,12 +93,46 @@ export default function BillsPage() {
       }
       setAccounts(aRes.data.accounts || []);
       setCategories((cRes.data.categories || []).filter((c: Category) => c.type === 'EXPENSE'));
+      setDiscoveredSubscriptions(mlRes.data?.discoveredSubscriptions || []);
     } catch (err) {
       console.error('Failed to load bills:', err);
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleAddDiscoveredSubscription = async (sub: DiscoveredSubscription) => {
+    setAddingDiscoveredKey(sub.normalizedKey);
+    try {
+      const defaultAcc =
+        accounts.find((a) => a.id === sub.accountId) ||
+        accounts.find((a) => a.isDefault) ||
+        accounts[0];
+      const defaultCat =
+        categories.find((c) => c.id === sub.categoryId) ||
+        categories[0];
+
+      await api.post('/bills', {
+        name: sub.merchantName,
+        amount: sub.averageAmount,
+        frequency: sub.frequency,
+        dueDate: sub.nextPredictedDate,
+        accountId: defaultAcc?.id || null,
+        categoryId: defaultCat?.id || null,
+        isSubscription: true,
+        autoPay: true,
+        notes: sub.isVariableAmount
+          ? 'Auto-discovered via on-device ML [VARIABLE]'
+          : 'Auto-discovered via on-device ML',
+      });
+      addToast(`Added "${sub.merchantName}" to your recurring bills!`, 'success');
+      triggerDataRefresh();
+    } catch {
+      addToast('Failed to add discovered subscription.', 'error');
+    } finally {
+      setAddingDiscoveredKey(null);
+    }
+  };
 
   useEffect(() => {
     loadBills();
@@ -393,6 +432,81 @@ export default function BillsPage() {
           <span className="text-[11px] text-zinc-500 mt-0.5 block truncate">Next 30 days</span>
         </Card>
       </div>
+
+      {/* Automatic Recurring Subscription Discovery Banner (On-Device ML) */}
+      {discoveredSubscriptions.length > 0 && (
+        <Card className="p-4 sm:p-5 border-indigo-500/30 bg-gradient-to-br from-indigo-500/[0.07] via-[#111218] to-emerald-500/[0.04]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3.5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shrink-0">
+                <Brain className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-xs sm:text-sm font-bold text-white">
+                    Smart Subscription Discovery ({discoveredSubscriptions.length} detected)
+                  </h2>
+                  <Badge variant="purple">100% On-Device ML</Badge>
+                </div>
+                <p className="text-[11px] text-zinc-400">
+                  Clustered from your historical transaction intervals (Δt) & coefficient of variation — zero external API calls.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {discoveredSubscriptions.map((sub) => (
+              <div
+                key={sub.normalizedKey}
+                className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.08] flex flex-col justify-between gap-3"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs sm:text-sm font-semibold text-white">
+                        {sub.merchantName}
+                      </h3>
+                      <p className="text-[11px] text-zinc-400 mt-0.5">
+                        {sub.categoryName} • {sub.occurrenceCount} charges (~every {sub.avgIntervalDays}d)
+                      </p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-semibold text-emerald-400 shrink-0">
+                      {Math.round(sub.confidence * 100)}% match
+                    </span>
+                  </div>
+
+                  <div className="mt-2.5 flex items-baseline justify-between">
+                    <span className="text-sm sm:text-base font-bold text-white tabular-nums">
+                      ~{formatCurrency(sub.averageAmount, sub.currency || currency, hide)}
+                      <span className="text-[11px] font-normal text-zinc-400 ml-1">
+                        / {sub.frequency.toLowerCase()}
+                      </span>
+                    </span>
+                    <span className="text-[11px] text-indigo-300">
+                      Next: {formatDate(sub.nextPredictedDate, user?.dateFormat)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.05]">
+                  <span className="text-[10px] text-zinc-500">
+                    {sub.isVariableAmount ? '⚡ Variable utility pattern' : 'Fixed recurring pattern'}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={addingDiscoveredKey === sub.normalizedKey}
+                    onClick={() => handleAddDiscoveredSubscription(sub)}
+                  >
+                    <Sparkles className="w-3 h-3 text-indigo-400" /> Track Bill
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {/* Segmented Filter Control */}
       <div className="inline-flex p-1 rounded-xl bg-white/[0.03] border border-white/[0.06] gap-1 overflow-x-auto no-scrollbar">

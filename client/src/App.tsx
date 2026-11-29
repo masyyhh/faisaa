@@ -16,6 +16,7 @@ const BillsPage = lazy(() => import('./pages/BillsPage'));
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
 const NetWorthPage = lazy(() => import('./pages/NetWorthPage'));
 const LoansPage = lazy(() => import('./pages/LoansPage'));
+const ShoppingListPage = lazy(() => import('./pages/ShoppingListPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 
 function ProtectedRoute({ children }: { children: React.ReactElement }) {
@@ -83,6 +84,7 @@ export default function App() {
                 <Route path="analytics" element={<AnalyticsPage />} />
                 <Route path="net-worth" element={<NetWorthPage />} />
                 <Route path="loans" element={<LoansPage />} />
+                <Route path="shopping-list" element={<ShoppingListPage />} />
                 <Route path="settings" element={<SettingsPage />} />
               </Route>
 

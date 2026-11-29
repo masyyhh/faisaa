@@ -847,7 +847,7 @@ export default function AccountsPage() {
               >
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name} (${a.balance})
+                    {a.name} ({formatCurrency(a.balance, a.currency)})
                   </option>
                 ))}
               </select>
@@ -865,7 +865,7 @@ export default function AccountsPage() {
                   .filter((a) => a.id !== transferForm.fromAccountId)
                   .map((a) => (
                     <option key={a.id} value={a.id}>
-                      {a.name} (${a.balance})
+                      {a.name} ({formatCurrency(a.balance, a.currency)})
                     </option>
                   ))}
               </select>

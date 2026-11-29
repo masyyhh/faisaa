@@ -1,0 +1,129 @@
+name: CI Quality & Security Gate
+
+on:
+  push:
+    branches: [main, develop, 'feature/**']
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck:
+    name: TypeScript & Schema Verification
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+            client/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Validate Prisma Schema
+        run: npx --prefix server prisma validate
+
+      - name: Generate Prisma Client
+        run: npm --prefix server run prisma:generate
+
+      - name: Strict TypeScript Typecheck (Client & Server)
+        run: npm run typecheck
+
+  test:
+    name: Automated Test Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+            client/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Generate Prisma Client
+        run: npm --prefix server run prisma:generate
+
+      - name: Execute Node.js Test Suite
+        run: npm test
+
+  security:
+    name: Security & Vulnerability Auditing
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code (Full History for Secret Scanning)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+            client/package-lock.json
+
+      - name: Secret Leak Detection (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        continue-on-error: false
+
+      - name: Audit Backend Dependencies
+        run: npm --prefix server audit --audit-level=high
+
+      - name: Audit Frontend Dependencies
+        run: npm --prefix client audit --audit-level=high
+
+  build:
+    name: Production Build Verification
+    needs: [typecheck, test, security]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+            client/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Build Full Production Bundle (Client & Server)
+        run: npm run build
+
+      - name: Verify Build Artifacts
+        run: |
+          test -f client/dist/index.html || (echo "Missing client/dist/index.html" && exit 1)
+          test -f server/dist/index.js || (echo "Missing server/dist/index.js" && exit 1)
+          echo "✅ Build artifacts verified: client/dist and server/dist are ready for production."

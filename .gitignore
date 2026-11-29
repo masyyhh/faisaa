@@ -33,6 +33,9 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+.cache/
+.npm/
+.pm2/
 
 # OS & Editor files
 .DS_Store

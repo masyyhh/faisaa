@@ -70,20 +70,38 @@ export async function exportJSONBackup(req: Request, res: Response, next: NextFu
   try {
     const userId = req.user!.id;
 
-    const [accounts, categories, transactions, budgets, goals, bills, recurring, tags] =
-      await Promise.all([
-        prisma.account.findMany({ where: { userId } }),
-        prisma.category.findMany({ where: { userId } }),
-        prisma.transaction.findMany({
-          where: { userId },
-          include: { transactionTags: { include: { tag: true } } },
-        }),
-        prisma.budget.findMany({ where: { userId } }),
-        prisma.savingsGoal.findMany({ where: { userId } }),
-        prisma.bill.findMany({ where: { userId } }),
-        prisma.recurringTransaction.findMany({ where: { userId } }),
-        prisma.tag.findMany({ where: { userId } }),
-      ]);
+    const [
+      accounts,
+      categories,
+      transactions,
+      budgets,
+      goals,
+      bills,
+      recurring,
+      tags,
+      loans,
+      loanPayments,
+      currencyExchanges,
+      exchangeRateHistory,
+      shoppingLists,
+    ] = await Promise.all([
+      prisma.account.findMany({ where: { userId } }),
+      prisma.category.findMany({ where: { userId } }),
+      prisma.transaction.findMany({
+        where: { userId },
+        include: { transactionTags: { include: { tag: true } } },
+      }),
+      prisma.budget.findMany({ where: { userId } }),
+      prisma.savingsGoal.findMany({ where: { userId } }),
+      prisma.bill.findMany({ where: { userId } }),
+      prisma.recurringTransaction.findMany({ where: { userId } }),
+      prisma.tag.findMany({ where: { userId } }),
+      prisma.loan.findMany({ where: { userId } }),
+      prisma.loanPayment.findMany({ where: { userId } }),
+      prisma.currencyExchange.findMany({ where: { userId } }),
+      prisma.exchangeRateHistory.findMany({ where: { userId } }),
+      prisma.shoppingList.findMany({ where: { userId }, include: { items: true } }),
+    ]);
 
     const payload = {
       app: 'Faisaa Personal Finance Tracker',
@@ -104,6 +122,11 @@ export async function exportJSONBackup(req: Request, res: Response, next: NextFu
         bills,
         recurring,
         tags,
+        loans,
+        loanPayments,
+        currencyExchanges,
+        exchangeRateHistory,
+        shoppingLists,
       },
     };
 
@@ -119,6 +142,7 @@ export async function exportJSONBackup(req: Request, res: Response, next: NextFu
 export async function importCSVTransactions(req: Request, res: Response, next: NextFunction) {
   try {
     const userId = req.user!.id;
+    const rate = Number(req.user?.usdToMvrRate || DEFAULT_USD_TO_MVR_RATE);
     const { rows, defaultAccountId } = req.body;
 
     if (!Array.isArray(rows) || rows.length === 0) {
@@ -158,6 +182,7 @@ export async function importCSVTransactions(req: Request, res: Response, next: N
 
     await prisma.$transaction(async (tx) => {
       for (const row of rows) {
+        if (!row || typeof row !== 'object') continue;
         const rawAmount = parseFloat(row.amount || row.Amount || 0);
         const amount = Math.abs(rawAmount);
         // Enforce finite numeric bounds: ignore NaN, Infinity, zero or unrealistically large amounts
@@ -169,7 +194,7 @@ export async function importCSVTransactions(req: Request, res: Response, next: N
         const type: TransactionType = ['INCOME', 'EXPENSE', 'TRANSFER'].includes(rawType)
           ? (rawType as TransactionType)
           : 'EXPENSE';
-        const payee = String(row.payee || row.Payee || row.Merchant || 'Imported Transaction').trim();
+        const payee = String(row.payee || row.Payee || row.Merchant || 'Imported Transaction').trim().slice(0, 120);
         const rawDate = row.date || row.Date || new Date().toISOString();
         const parsedDate = isNaN(Date.parse(rawDate)) ? new Date() : new Date(rawDate);
 
@@ -186,17 +211,26 @@ export async function importCSVTransactions(req: Request, res: Response, next: N
             c.name.toLowerCase() === String(row.category || row.Category || '').toLowerCase()
         );
 
-        const currency = row.currency || matchedAccount.currency || 'MVR';
+        const rawCurrency = String(row.currency || row.Currency || matchedAccount.currency || 'MVR').toUpperCase();
+        const currency = rawCurrency === 'USD' ? 'USD' : 'MVR';
+        const accCurrency = matchedAccount.currency || 'MVR';
+        let balanceDelta = amount;
+        if (currency !== accCurrency) {
+          balanceDelta =
+            currency === 'USD' && accCurrency === 'MVR'
+              ? Number((amount * rate).toFixed(2))
+              : Number((amount / rate).toFixed(2));
+        }
 
         if (type === 'INCOME') {
           await tx.account.update({
             where: { id: matchedAccount.id },
-            data: { balance: { increment: amount } },
+            data: { balance: { increment: balanceDelta } },
           });
         } else if (type === 'EXPENSE') {
           await tx.account.update({
             where: { id: matchedAccount.id },
-            data: { balance: { decrement: amount } },
+            data: { balance: { decrement: balanceDelta } },
           });
         }
 
@@ -208,7 +242,7 @@ export async function importCSVTransactions(req: Request, res: Response, next: N
             type,
             amount,
             currency,
-            exchangeRateUsed: req.user?.usdToMvrRate || DEFAULT_USD_TO_MVR_RATE,
+            exchangeRateUsed: rate,
             payee,
             description: row.description || row.Description || 'Imported statement transaction',
             notes: row.notes || row.Notes || null,
@@ -236,63 +270,129 @@ export async function restoreJSONBackup(req: Request, res: Response, next: NextF
     const userId = req.user!.id;
     const { backup } = req.body;
 
-    if (!backup || !backup.data) {
+    if (!backup || typeof backup !== 'object' || !backup.data || typeof backup.data !== 'object') {
       return res.status(400).json({
         success: false,
         message: 'Invalid backup file structure.',
       });
     }
 
-    const { goals = [], bills = [] } = backup.data;
+    const goals = Array.isArray(backup.data.goals) ? backup.data.goals.slice(0, 200) : [];
+    const bills = Array.isArray(backup.data.bills) ? backup.data.bills.slice(0, 200) : [];
+    const loans = Array.isArray(backup.data.loans) ? backup.data.loans.slice(0, 200) : [];
+
+    const validFrequencies = new Set(['ONE_TIME', 'WEEKLY', 'BIWEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY']);
+    const validBillStatuses = new Set(['UPCOMING', 'PAID', 'OVERDUE', 'PAUSED']);
+    const validLoanTypes = new Set(['OWED_BY_ME', 'OWED_TO_ME']);
+    const validLoanStatuses = new Set(['ACTIVE', 'PAID_OFF', 'ARCHIVED']);
+
     let restoredGoals = 0;
     let restoredBills = 0;
+    let restoredLoans = 0;
 
-    for (const g of goals) {
-      const exists = await prisma.savingsGoal.findFirst({
-        where: { userId, name: g.name },
-      });
-      if (!exists) {
-        await prisma.savingsGoal.create({
-          data: {
-            userId,
-            name: g.name,
-            targetAmount: Number(g.targetAmount) || 1000,
-            currentAmount: Number(g.currentAmount) || 0,
-            targetDate: g.targetDate ? new Date(g.targetDate) : null,
-            color: g.color || '#8B5CF6',
-            icon: g.icon || 'piggy-bank',
-            description: g.description || null,
-          },
+    await prisma.$transaction(async (tx) => {
+      for (const g of goals) {
+        if (!g || typeof g !== 'object' || typeof g.name !== 'string' || !g.name.trim()) continue;
+        const cleanName = g.name.trim().slice(0, 80);
+        const exists = await tx.savingsGoal.findFirst({
+          where: { userId, name: cleanName },
         });
-        restoredGoals++;
-      }
-    }
+        if (!exists) {
+          const targetAmt = Number(g.targetAmount);
+          const currentAmt = Number(g.currentAmount);
+          const safeTarget = Number.isFinite(targetAmt) && targetAmt > 0 && targetAmt <= 100_000_000 ? targetAmt : 1000;
+          const safeCurrent = Number.isFinite(currentAmt) && currentAmt >= 0 && currentAmt <= 100_000_000 ? currentAmt : 0;
+          const parsedTargetDate = g.targetDate && !isNaN(Date.parse(String(g.targetDate))) ? new Date(g.targetDate) : null;
 
-    for (const b of bills) {
-      const exists = await prisma.bill.findFirst({
-        where: { userId, name: b.name },
-      });
-      if (!exists) {
-        await prisma.bill.create({
-          data: {
-            userId,
-            name: b.name,
-            amount: Number(b.amount) || 10,
-            frequency: (b.frequency as RecurringFrequency) || 'MONTHLY',
-            dueDate: b.dueDate ? new Date(b.dueDate) : new Date(),
-            dueDay: b.dueDay || 1,
-            status: (b.status as BillStatus) || 'UPCOMING',
-            isSubscription: Boolean(b.isSubscription),
-            autoPay: Boolean(b.autoPay),
-          },
-        });
-        restoredBills++;
+          await tx.savingsGoal.create({
+            data: {
+              userId,
+              name: cleanName,
+              targetAmount: safeTarget,
+              currentAmount: safeCurrent,
+              targetDate: parsedTargetDate,
+              color: typeof g.color === 'string' ? g.color.slice(0, 20) : '#8B5CF6',
+              icon: typeof g.icon === 'string' ? g.icon.slice(0, 40) : 'piggy-bank',
+              description: typeof g.description === 'string' ? g.description.slice(0, 500) : null,
+            },
+          });
+          restoredGoals++;
+        }
       }
-    }
+
+      for (const b of bills) {
+        if (!b || typeof b !== 'object' || typeof b.name !== 'string' || !b.name.trim()) continue;
+        const cleanName = b.name.trim().slice(0, 80);
+        const exists = await tx.bill.findFirst({
+          where: { userId, name: cleanName },
+        });
+        if (!exists) {
+          const rawAmt = Number(b.amount);
+          const safeAmount = Number.isFinite(rawAmt) && rawAmt > 0 && rawAmt <= 100_000_000 ? rawAmt : 10;
+          const safeFreq = validFrequencies.has(String(b.frequency)) ? String(b.frequency) : 'MONTHLY';
+          const safeStatus = validBillStatuses.has(String(b.status)) ? String(b.status) : 'UPCOMING';
+          const parsedDueDate = b.dueDate && !isNaN(Date.parse(String(b.dueDate))) ? new Date(b.dueDate) : new Date();
+          const rawDueDay = Number(b.dueDay);
+          const safeDueDay = Number.isInteger(rawDueDay) && rawDueDay >= 1 && rawDueDay <= 31 ? rawDueDay : 1;
+
+          await tx.bill.create({
+            data: {
+              userId,
+              name: cleanName,
+              amount: safeAmount,
+              frequency: safeFreq,
+              dueDate: parsedDueDate,
+              dueDay: safeDueDay,
+              status: safeStatus,
+              isSubscription: Boolean(b.isSubscription),
+              autoPay: Boolean(b.autoPay),
+            },
+          });
+          restoredBills++;
+        }
+      }
+
+      for (const l of loans) {
+        if (!l || typeof l !== 'object' || typeof l.name !== 'string' || !l.name.trim()) continue;
+        const cleanName = l.name.trim().slice(0, 100);
+        const exists = await tx.loan.findFirst({
+          where: { userId, name: cleanName },
+        });
+        if (!exists) {
+          const origAmt = Number(l.originalAmount);
+          const remBal = Number(l.remainingBalance);
+          const safeOrig = Number.isFinite(origAmt) && origAmt > 0 && origAmt <= 100_000_000 ? origAmt : 1000;
+          const safeRem = Number.isFinite(remBal) && remBal >= 0 && remBal <= 100_000_000 ? remBal : safeOrig;
+          const safeType = validLoanTypes.has(String(l.type)) ? String(l.type) : 'OWED_BY_ME';
+          const safeStatus = validLoanStatuses.has(String(l.status)) ? String(l.status) : 'ACTIVE';
+          const rateVal = Number(l.interestRate);
+          const safeRate = Number.isFinite(rateVal) && rateVal >= 0 && rateVal <= 100 ? rateVal : 0;
+          const minPay = Number(l.minimumPayment);
+          const safeMinPay = Number.isFinite(minPay) && minPay >= 0 && minPay <= 100_000_000 ? minPay : 0;
+
+          await tx.loan.create({
+            data: {
+              userId,
+              name: cleanName,
+              type: safeType,
+              category: typeof l.category === 'string' ? l.category.slice(0, 40) : 'PERSONAL_LOAN',
+              lender: typeof l.lender === 'string' ? l.lender.slice(0, 100) : null,
+              originalAmount: safeOrig,
+              remainingBalance: safeRem,
+              interestRate: safeRate,
+              minimumPayment: safeMinPay,
+              currency: l.currency === 'USD' ? 'USD' : 'MVR',
+              status: safeStatus,
+            },
+          });
+          restoredLoans++;
+        }
+      }
+    });
 
     res.json({
       success: true,
-      message: `Backup restored successfully (${restoredGoals} new goals, ${restoredBills} new bills merged).`,
+      message: `Backup restored successfully (${restoredGoals} new goals, ${restoredBills} new bills, ${restoredLoans} new loans merged).`,
     });
   } catch (err) {
     next(err);

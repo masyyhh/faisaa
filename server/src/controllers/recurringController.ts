@@ -168,17 +168,28 @@ export async function processRecurringTransactionNow(req: Request, res: Response
     const nextDate = advanceNextOccurrence(existing.nextOccurrence, existing.frequency);
     const willDeactivate = existing.endDate ? nextDate > existing.endDate : false;
     const currency = existing.currency || existing.account?.currency || 'MVR';
+    const accCurrency = existing.account?.currency || 'MVR';
+    const rate = Number(req.user!.usdToMvrRate || 15.42);
+    let balanceDelta = existing.amount;
+    if (currency !== accCurrency) {
+      balanceDelta =
+        currency === 'USD' && accCurrency === 'MVR'
+          ? Number((existing.amount * rate).toFixed(2))
+          : rate > 0
+          ? Number((existing.amount / rate).toFixed(2))
+          : existing.amount;
+    }
 
     const result = await prisma.$transaction(async (tx) => {
       if (existing.type === 'INCOME') {
         await tx.account.update({
           where: { id: existing.accountId },
-          data: { balance: { increment: existing.amount } },
+          data: { balance: { increment: balanceDelta } },
         });
       } else {
         await tx.account.update({
           where: { id: existing.accountId },
-          data: { balance: { decrement: existing.amount } },
+          data: { balance: { decrement: balanceDelta } },
         });
       }
 
@@ -190,7 +201,7 @@ export async function processRecurringTransactionNow(req: Request, res: Response
           type: existing.type,
           amount: existing.amount,
           currency,
-          exchangeRateUsed: req.user!.usdToMvrRate || 15.42,
+          exchangeRateUsed: rate,
           payee: existing.payee,
           description: existing.description || `Recurring ${existing.frequency.toLowerCase()} payment`,
           date: new Date(),

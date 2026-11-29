@@ -1,44 +1,55 @@
 services:
-  postgres:
+  # ----------------------------------------------------------------------------
+  # PostgreSQL 16 Database Service
+  # ----------------------------------------------------------------------------
+  db:
     image: postgres:16-alpine
     container_name: faisaa-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-finora}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-finora_secure_password}
-      POSTGRES_DB: ${POSTGRES_DB:-finora}
+      POSTGRES_USER: faisaa
+      POSTGRES_PASSWORD: faisaa_secure_password_2026
+      POSTGRES_DB: faisaa
+    ports:
+      - "5432:5432"
     volumes:
-      - finora_pgdata:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-finora} -d ${POSTGRES_DB:-finora}']
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U faisaa -d faisaa"]
+      interval: 5s
       timeout: 5s
       retries: 5
 
-  faisaa:
+  # ----------------------------------------------------------------------------
+  # Faisaa Unified Web & API Application
+  # ----------------------------------------------------------------------------
+  app:
     build:
       context: .
       dockerfile: Dockerfile
-      args:
-        DB_PROVIDER: postgresql
     container_name: faisaa-app
     restart: unless-stopped
     depends_on:
-      postgres:
+      db:
         condition: service_healthy
     ports:
-      - '${PORT:-5001}:5001'
+      - "5001:5001"
     environment:
       NODE_ENV: production
       PORT: 5001
-      DATABASE_URL: postgresql://${POSTGRES_USER:-finora}:${POSTGRES_PASSWORD:-finora_secure_password}@postgres:5432/${POSTGRES_DB:-finora}?schema=public
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?ENCRYPTION_KEY environment variable must be set in .env}
-      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET environment variable must be set in .env}
-      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
-      CLIENT_URL: ${CLIENT_URL:-http://localhost:5001}
-      SEED_DEMO: ${SEED_DEMO:-false}
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      DATABASE_URL: postgresql://faisaa:faisaa_secure_password_2026@db:5432/faisaa?schema=public&sslmode=disable
+      ENCRYPTION_KEY: e9a2c4e1f7b8a3d5e2c1a4b6f8e7d9c2e1f4a7b9c3e5d7f2a4b6c8e1f3a5d7b9
+      JWT_SECRET: c7b4e9f2a1d8c3e5a7b9f1d4e2c8a6f3b5e7d9a1c4e2f8b6a3d5e7f1c9b2a4d8
+      JWT_EXPIRES_IN: 7d
+      CLIENT_URL: http://localhost:5001
+      SEED_DEMO: "false"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5001/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
 volumes:
-  finora_pgdata:
+  postgres_data:
+    driver: local

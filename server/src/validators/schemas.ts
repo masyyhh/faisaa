@@ -264,6 +264,36 @@ export const loanPaymentSchema = z.object({
   notes: z.string().optional().nullable(),
 });
 
+export const shoppingListItemInputSchema = z.object({
+  name: z.string().trim().min(1, 'Item name is required').max(120),
+  quantity: z.coerce.number().positive('Quantity must be greater than 0').max(10000).optional().default(1),
+  unit: z.string().trim().max(30).optional().nullable(),
+  estimatedPrice: z.coerce.number().min(0, 'Estimated price cannot be negative').max(100_000_000).optional().default(0),
+  actualPrice: z.coerce.number().min(0, 'Actual price cannot be negative').max(100_000_000).optional().nullable(),
+  isChecked: z.boolean().optional().default(false),
+  notes: z.string().trim().max(250).optional().nullable(),
+});
+
+export const shoppingListSchema = z.object({
+  name: z.string().trim().min(1, 'Shopping list name is required').max(100),
+  store: z.string().trim().max(100).optional().nullable(),
+  currency: z.enum(['MVR', 'USD']).optional().default('MVR'),
+  accountId: z.string().optional().nullable(),
+  categoryId: z.string().optional().nullable(),
+  status: z.enum(['ACTIVE', 'COMPLETED', 'ARCHIVED']).optional().default('ACTIVE'),
+  color: z.string().optional().default('#10B981'),
+  icon: z.string().optional().default('shopping-cart'),
+  notes: z.string().trim().max(500).optional().nullable(),
+  items: z.array(shoppingListItemInputSchema).max(200).optional(),
+});
+
+export const shoppingCheckoutSchema = z.object({
+  accountId: z.string().optional().nullable(),
+  categoryId: z.string().optional().nullable(),
+  resetAfterCheckout: z.boolean().optional().default(false),
+  notes: z.string().trim().max(500).optional().nullable(),
+});
+
 // Explicit DTO Types Inferred from Zod Schemas
 export type RegisterDTO = z.infer<typeof registerSchema>;
 export type LoginDTO = z.infer<typeof loginSchema>;

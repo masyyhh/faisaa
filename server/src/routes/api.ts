@@ -72,6 +72,18 @@ import {
   payLoanInstallment,
 } from '../controllers/loanController.js';
 import {
+  getShoppingLists,
+  createShoppingList,
+  updateShoppingList,
+  deleteShoppingList,
+  addShoppingListItem,
+  updateShoppingListItem,
+  deleteShoppingListItem,
+  resetShoppingList,
+  checkoutShoppingList,
+  searchLocalShopProducts,
+} from '../controllers/shoppingController.js';
+import {
   getDashboardSummary,
   getCashflowAnalytics,
   getCategoryAnalytics,
@@ -105,6 +117,11 @@ import {
   triggerDailyBriefing,
   generateLinkingCode,
 } from '../controllers/telegramBotController.js';
+import {
+  getMLInsights,
+  classifyTransactionText,
+  predictShoppingItem,
+} from '../controllers/mlController.js';
 
 import prisma from '../prisma/client.js';
 
@@ -213,12 +230,29 @@ router.put('/loans/:id', protect, updateLoan);
 router.delete('/loans/:id', protect, deleteLoan);
 router.post('/loans/:id/pay', protect, payLoanInstallment);
 
+// Smart Shopping Lists & Cart Checkout Routes
+router.get('/shopping-lists', protect, getShoppingLists);
+router.get('/shopping-lists/products/search', protect, searchLocalShopProducts);
+router.post('/shopping-lists', protect, createShoppingList);
+router.put('/shopping-lists/:id', protect, updateShoppingList);
+router.delete('/shopping-lists/:id', protect, deleteShoppingList);
+router.post('/shopping-lists/:id/items', protect, addShoppingListItem);
+router.patch('/shopping-lists/:id/items/:itemId', protect, updateShoppingListItem);
+router.delete('/shopping-lists/:id/items/:itemId', protect, deleteShoppingListItem);
+router.post('/shopping-lists/:id/reset', protect, resetShoppingList);
+router.post('/shopping-lists/:id/checkout', protect, checkoutShoppingList);
+
 // Analytics & Dashboard Routes
 router.get('/analytics/dashboard', protect, getDashboardSummary);
 router.get('/analytics/cashflow', protect, getCashflowAnalytics);
 router.get('/analytics/categories', protect, getCategoryAnalytics);
 router.get('/analytics/net-worth', protect, getNetWorthAnalytics);
 router.get('/analytics/budgets', protect, getBudgetAnalytics);
+
+// On-Device Privacy-First Machine Learning Routes
+router.get('/ml/insights', protect, getMLInsights);
+router.post('/ml/classify-transaction', protect, classifyTransactionText);
+router.post('/ml/predict-shopping-item', protect, predictShoppingItem);
 
 // Two-Way Telegram Expense Bot Routes
 router.post('/telegram/webhook', handleWebhook);

@@ -17,7 +17,13 @@ import { PrismaClient } from '@prisma/client';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
-const sqliteDbPath = path.join(rootDir, 'server', 'finora.db');
+const candidateDbPaths = [
+  path.join(rootDir, 'server', 'prisma', 'finora.db'),
+  path.join(rootDir, 'server', 'prisma', 'faisaa.db'),
+  path.join(rootDir, 'server', 'finora.db'),
+  path.join(rootDir, 'server', 'faisaa.db'),
+];
+const sqliteDbPath = candidateDbPaths.find((p) => fs.existsSync(p)) || candidateDbPaths[0];
 
 const targetUrl = process.argv[2] || process.env.TARGET_DATABASE_URL || process.env.POSTGRES_URL;
 
@@ -64,6 +70,10 @@ async function runMigration() {
   const currencyExchanges = await sqlitePrisma.currencyExchange.findMany();
   const exchangeRateHistory = await sqlitePrisma.exchangeRateHistory.findMany();
   const refreshTokens = await sqlitePrisma.refreshToken.findMany();
+  const loans = await sqlitePrisma.loan.findMany();
+  const loanPayments = await sqlitePrisma.loanPayment.findMany();
+  const shoppingLists = await sqlitePrisma.shoppingList.findMany();
+  const shoppingListItems = await sqlitePrisma.shoppingListItem.findMany();
 
   console.log(`  - Users: ${users.length}`);
   console.log(`  - Accounts: ${accounts.length}`);
@@ -73,16 +83,19 @@ async function runMigration() {
   console.log(`  - Savings Goals: ${savingsGoals.length}`);
   console.log(`  - Recurring Rules: ${recurring.length}`);
   console.log(`  - Bills: ${bills.length}`);
+  console.log(`  - Loans: ${loans.length}`);
+  console.log(`  - Loan Payments: ${loanPayments.length}`);
   console.log(`  - Notifications: ${notifications.length}`);
 
   await sqlitePrisma.$disconnect();
 
   // Step 2: Switch datasource to postgresql and push schema
   console.log('\n🔄 Applying Prisma schema to PostgreSQL database...');
-  execSync(`node scripts/use-db.mjs postgres`, { cwd: rootDir, stdio: 'inherit' });
-  execSync(`DATABASE_URL="${targetUrl}" npm --prefix server run prisma:push`, {
+  execSync('node scripts/use-db.mjs postgres', { cwd: rootDir, stdio: 'inherit' });
+  execSync('npm --prefix server run prisma:push', {
     cwd: rootDir,
     stdio: 'inherit',
+    env: { ...process.env, DATABASE_URL: targetUrl },
   });
 
   // Step 3: Connect to PostgreSQL and load records
@@ -223,6 +236,37 @@ async function runMigration() {
       update: rt,
     });
   }
+  for (const l of loans) {
+    await pgPrisma.loan.upsert({
+      where: { id: l.id },
+      create: l,
+      update: l,
+    });
+  }
+  for (const lp of loanPayments) {
+    await pgPrisma.loanPayment.upsert({
+      where: { id: lp.id },
+      create: lp,
+      update: lp,
+    });
+  }
+  console.log(`  ✅ Loans migrated (${loans.length} loans, ${loanPayments.length} payments)`);
+
+  for (const sl of shoppingLists) {
+    await pgPrisma.shoppingList.upsert({
+      where: { id: sl.id },
+      create: sl,
+      update: sl,
+    });
+  }
+  for (const sli of shoppingListItems) {
+    await pgPrisma.shoppingListItem.upsert({
+      where: { id: sli.id },
+      create: sli,
+      update: sli,
+    });
+  }
+  console.log(`  ✅ Shopping lists migrated (${shoppingLists.length} lists, ${shoppingListItems.length} items)`);
 
   await pgPrisma.$disconnect();
 

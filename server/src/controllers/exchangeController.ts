@@ -328,6 +328,28 @@ export async function deleteCurrencyExchange(req: Request, res: Response, next: 
         }
       }
 
+      // Also remove the associated TRANSFER ledger entry created during exchange so it cannot be double-reversed
+      if (existing.fromAccountId) {
+        const expectedPayee =
+          existing.fromCurrency === 'USD'
+            ? `FX Exchange: $${existing.fromAmount.toFixed(2)} → MVR ${existing.toAmount.toLocaleString()} (@${existing.exchangeRate})`
+            : `FX Exchange: MVR ${existing.fromAmount.toLocaleString()} → $${existing.toAmount.toFixed(2)} (@${existing.exchangeRate})`;
+        const linkedTx = await tx.transaction.findFirst({
+          where: {
+            userId,
+            accountId: existing.fromAccountId,
+            transferToAccountId: existing.toAccountId || null,
+            type: 'TRANSFER',
+            amount: existing.fromAmount,
+            payee: expectedPayee,
+          },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (linkedTx) {
+          await tx.transaction.delete({ where: { id: linkedTx.id } });
+        }
+      }
+
       await tx.currencyExchange.delete({ where: { id } });
     });
 

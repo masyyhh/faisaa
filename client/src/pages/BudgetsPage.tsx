@@ -25,7 +25,7 @@ import {
   Legend,
 } from 'recharts';
 import { useAuth } from '../context/AuthContext';
-import api, { Budget, Category } from '../services/api';
+import api, { Budget, Category, HoltWintersForecastResult } from '../services/api';
 import {
   Card,
   Button,
@@ -71,6 +71,7 @@ export default function BudgetsPage() {
   });
   const [history, setHistory] = useState<any[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [mlForecast, setMlForecast] = useState<HoltWintersForecastResult | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -85,9 +86,10 @@ export default function BudgetsPage() {
   const loadBudgets = useCallback(async () => {
     setLoading(true);
     try {
-      const [bRes, cRes] = await Promise.all([
+      const [bRes, cRes, mlRes] = await Promise.all([
         api.get('/budgets'),
         api.get('/categories'),
+        api.get('/ml/insights').catch(() => ({ data: null })),
       ]);
       if (bRes.data.success) {
         setBudgets(bRes.data.budgets || []);
@@ -96,6 +98,9 @@ export default function BudgetsPage() {
       }
       if (cRes.data.success) {
         setCategories((cRes.data.categories || []).filter((c: Category) => c.type === 'EXPENSE'));
+      }
+      if (mlRes.data?.forecast) {
+        setMlForecast(mlRes.data.forecast);
       }
     } catch (err) {
       console.error('Error loading budgets:', err);
@@ -423,7 +428,12 @@ export default function BudgetsPage() {
             const spent = Number(b.spent) || 0;
             const amount = Number(b.amount) || 1;
             const dailyPace = currentDay > 0 ? spent / currentDay : 0;
-            const projectedTotal = Math.round(dailyPace * daysInMonth);
+            const hwCatForecast = mlForecast?.categoryExhaustionForecasts?.find(
+              (f) => f.categoryId === b.categoryId
+            );
+            const projectedTotal = hwCatForecast
+              ? Math.round(hwCatForecast.projectedMonthEndSpend)
+              : Math.round(dailyPace * daysInMonth);
             const exhaustionDay = dailyPace > 0 ? Math.floor(amount / dailyPace) : daysInMonth + 1;
             const willExhaustEarly = spent < amount && projectedTotal > amount && exhaustionDay <= daysInMonth;
 

@@ -112,6 +112,8 @@ app.use('/api/auth/register', authBruteForceLimiter);
 app.use('/api/auth/forgot-password', authBruteForceLimiter);
 app.use('/api/auth/reset-password', authBruteForceLimiter);
 app.use('/api/auth/password', authBruteForceLimiter);
+app.use('/api/auth/refresh', authBruteForceLimiter);
+app.use('/api/auth/account', authBruteForceLimiter);
 
 // Dedicated rate limiter for public Telegram Webhook to prevent flood denial-of-service
 const webhookLimiter = rateLimit({
@@ -225,7 +227,7 @@ async function startServer() {
     console.warn('Database initialization/seed warning:', msg);
   }
 
-  server = app.listen(PORT, '0.0.0.0', () => {
+  server = app.listen(PORT, () => {
     console.log(
       `🚀 Faisaa Server (${isProduction ? 'PRODUCTION' : 'DEVELOPMENT'}) running at http://localhost:${PORT}`
     );

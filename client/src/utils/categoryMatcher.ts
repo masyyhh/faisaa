@@ -111,8 +111,9 @@ export function detectCategoryFromPayee(
   // 2. Keyword heuristics
   for (const [catName, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
     for (const kw of keywords) {
-      // Word boundary or substring matching
-      const regex = new RegExp(`\\b${kw}\\b`, 'i');
+      // Escape regex metacharacters before word boundary matching
+      const escapedKw = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(`\\b${escapedKw}\\b`, 'i');
       if (regex.test(clean) || (kw.length >= 4 && clean.includes(kw))) {
         // Find matching category in user's category list
         const matched = targetCategories.find(

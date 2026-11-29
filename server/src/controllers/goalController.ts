@@ -170,10 +170,10 @@ export async function contributeToGoal(req: Request, res: Response, next: NextFu
     const { amount, action = 'ADD', accountId } = req.body;
     const numericAmount = Number(amount);
 
-    if (!numericAmount || numericAmount <= 0) {
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > 100_000_000) {
       return res.status(400).json({
         success: false,
-        message: 'Amount must be greater than zero.',
+        message: 'Amount must be a valid positive number.',
       });
     }
 
@@ -194,6 +194,20 @@ export async function contributeToGoal(req: Request, res: Response, next: NextFu
       });
     }
 
+    let linkedAccount: { id: string; currency: string } | null = null;
+    if (accountId) {
+      linkedAccount = await prisma.account.findFirst({
+        where: { id: String(accountId), userId: req.user!.id },
+        select: { id: true, currency: true },
+      });
+      if (!linkedAccount) {
+        return res.status(403).json({
+          success: false,
+          message: 'Selected account not found or unauthorized.',
+        });
+      }
+    }
+
     const effectiveAmount =
       action === 'WITHDRAW'
         ? Math.min(existing.currentAmount, numericAmount)
@@ -204,42 +218,44 @@ export async function contributeToGoal(req: Request, res: Response, next: NextFu
         ? Math.max(0, existing.currentAmount - effectiveAmount)
         : existing.currentAmount + numericAmount;
 
-    const updated = await prisma.$transaction(async (tx) => {
-      if (accountId) {
-        const account = await tx.account.findFirst({
-          where: { id: accountId, userId: req.user!.id },
-        });
-        if (account) {
-          const txAmount = action === 'WITHDRAW' ? effectiveAmount : numericAmount;
-          await tx.account.update({
-            where: { id: account.id },
-            data: {
-              balance:
-                action === 'WITHDRAW'
-                  ? { increment: effectiveAmount }
-                  : { decrement: numericAmount },
-            },
-          });
+    const rate = Number(req.user?.usdToMvrRate || DEFAULT_USD_TO_MVR_RATE);
 
-          // Create ledger transaction entry for account history and audit trail
-          await tx.transaction.create({
-            data: {
-              userId: req.user!.id,
-              accountId: account.id,
-              type: action === 'WITHDRAW' ? 'INCOME' : 'EXPENSE',
-              amount: txAmount,
-              currency: account.currency || 'MVR',
-              exchangeRateUsed: req.user?.usdToMvrRate || DEFAULT_USD_TO_MVR_RATE,
-              payee: `Savings Goal: ${existing.name}`,
-              description:
-                action === 'WITHDRAW'
-                  ? `Withdrawal from savings goal "${existing.name}"`
-                  : `Contribution to savings goal "${existing.name}"`,
-              date: new Date(),
-              isRecurring: false,
-            },
-          });
-        }
+    const updated = await prisma.$transaction(async (tx) => {
+      if (linkedAccount) {
+        const goalAmountMvr = action === 'WITHDRAW' ? effectiveAmount : numericAmount;
+        const accDelta =
+          linkedAccount.currency === 'USD' && rate > 0
+            ? Number((goalAmountMvr / rate).toFixed(2))
+            : goalAmountMvr;
+
+        await tx.account.update({
+          where: { id: linkedAccount.id },
+          data: {
+            balance:
+              action === 'WITHDRAW'
+                ? { increment: accDelta }
+                : { decrement: accDelta },
+          },
+        });
+
+        // Create ledger transaction entry for account history and audit trail
+        await tx.transaction.create({
+          data: {
+            userId: req.user!.id,
+            accountId: linkedAccount.id,
+            type: action === 'WITHDRAW' ? 'INCOME' : 'EXPENSE',
+            amount: accDelta,
+            currency: linkedAccount.currency || 'MVR',
+            exchangeRateUsed: rate,
+            payee: `Savings Goal: ${existing.name}`,
+            description:
+              action === 'WITHDRAW'
+                ? `Withdrawal from savings goal "${existing.name}"`
+                : `Contribution to savings goal "${existing.name}"`,
+            date: new Date(),
+            isRecurring: false,
+          },
+        });
       }
 
       return tx.savingsGoal.update({

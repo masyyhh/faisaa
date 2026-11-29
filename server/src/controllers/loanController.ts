@@ -152,22 +152,26 @@ export async function getLoans(req: Request, res: Response, next: NextFunction):
       .sort((a, b) => b.interestRate - a.interestRate || a.remainingBalance - b.remainingBalance)
       .map((l, index) => ({ id: l.id, name: l.name, rank: index + 1, interestRate: l.interestRate }));
 
+    const rate = Number(req.user?.usdToMvrRate || 15.42);
+    const toBaseMvr = (amt: number, curr: string) =>
+      curr === 'USD' ? Number((amt * rate).toFixed(2)) : amt;
+
     const totalOwedByMe = Number(
       owedByMe
         .filter((l) => l.status === 'ACTIVE')
-        .reduce((sum, l) => sum + l.remainingBalance, 0)
+        .reduce((sum, l) => sum + toBaseMvr(l.remainingBalance, l.currency), 0)
         .toFixed(2)
     );
 
     const totalOwedToMe = Number(
       owedToMe
         .filter((l) => l.status === 'ACTIVE')
-        .reduce((sum, l) => sum + l.remainingBalance, 0)
+        .reduce((sum, l) => sum + toBaseMvr(l.remainingBalance, l.currency), 0)
         .toFixed(2)
     );
 
     const totalMonthlyCommitment = Number(
-      activeOwedByMe.reduce((sum, l) => sum + l.minimumPayment, 0).toFixed(2)
+      activeOwedByMe.reduce((sum, l) => sum + toBaseMvr(l.minimumPayment, l.currency), 0).toFixed(2)
     );
 
     res.json({
@@ -382,6 +386,7 @@ export async function payLoanInstallment(req: Request, res: Response, next: Next
     let transactionId: string | null = null;
 
     // Execute atomic transaction for balance, transaction creation, and loan payment
+    const rate = Number(req.user?.usdToMvrRate || 15.42);
     const result = await prisma.$transaction(async (tx) => {
       // 1. If an account is linked, create the corresponding bank transaction & update balance
       if (sourceAccountId) {
@@ -390,11 +395,23 @@ export async function payLoanInstallment(req: Request, res: Response, next: Next
         });
 
         if (account) {
+          const loanCurr = loan.currency || 'MVR';
+          const accCurr = account.currency || 'MVR';
+          let accountDelta = payAmount;
+          if (loanCurr !== accCurr) {
+            accountDelta =
+              loanCurr === 'USD' && accCurr === 'MVR'
+                ? Number((payAmount * rate).toFixed(2))
+                : rate > 0
+                ? Number((payAmount / rate).toFixed(2))
+                : payAmount;
+          }
+
           if (loan.type === 'OWED_BY_ME') {
             // Expense from account to pay loan installment
             await tx.account.update({
               where: { id: sourceAccountId },
-              data: { balance: { decrement: payAmount } },
+              data: { balance: { decrement: accountDelta } },
             });
 
             const newTx = await tx.transaction.create({
@@ -403,7 +420,8 @@ export async function payLoanInstallment(req: Request, res: Response, next: Next
                 accountId: sourceAccountId,
                 type: 'EXPENSE',
                 amount: payAmount,
-                currency: account.currency,
+                currency: loanCurr,
+                exchangeRateUsed: rate,
                 payee: loan.lender || loan.name,
                 description: `Loan Installment: ${loan.name}`,
                 notes: parsed.notes || `Principal: ${principalAmount.toFixed(2)}, Interest: ${interestAmount.toFixed(2)}`,
@@ -415,7 +433,7 @@ export async function payLoanInstallment(req: Request, res: Response, next: Next
             // Income to account as repayment of money owed to user
             await tx.account.update({
               where: { id: sourceAccountId },
-              data: { balance: { increment: payAmount } },
+              data: { balance: { increment: accountDelta } },
             });
 
             const newTx = await tx.transaction.create({
@@ -424,7 +442,8 @@ export async function payLoanInstallment(req: Request, res: Response, next: Next
                 accountId: sourceAccountId,
                 type: 'INCOME',
                 amount: payAmount,
-                currency: account.currency,
+                currency: loanCurr,
+                exchangeRateUsed: rate,
                 payee: loan.lender || loan.name,
                 description: `Debt Repayment Received: ${loan.name}`,
                 notes: parsed.notes || `Principal: ${principalAmount.toFixed(2)}`,

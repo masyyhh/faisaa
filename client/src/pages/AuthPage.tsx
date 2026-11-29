@@ -62,18 +62,24 @@ export default function AuthPage() {
     setError('');
     setDemoLoading(true);
     try {
-      try {
-        await login('alex', 'Password123!');
-      } catch {
+      const demoIdentifiers = ['alex', 'alex@faisaa.online', 'alex@finora.io', 'alex@faisaa.io'];
+      let loggedIn = false;
+      let lastErr: any = null;
+      for (const id of demoIdentifiers) {
         try {
-          await login('alex@faisaa.online', 'Password123!');
-        } catch {
-          await login('alex@faisaa.io', 'Password123!');
+          await login(id, 'Password123!');
+          loggedIn = true;
+          break;
+        } catch (err) {
+          lastErr = err;
         }
       }
+      if (!loggedIn) {
+        throw lastErr || new Error('Demo login failed');
+      }
       navigate('/');
-    } catch {
-      setError('Could not sign in to demo account.');
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Could not sign in to demo account.');
     } finally {
       setDemoLoading(false);
     }
