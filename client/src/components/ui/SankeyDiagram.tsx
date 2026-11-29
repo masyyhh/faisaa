@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { Activity } from 'lucide-react';
 import { formatCurrency, DynamicIcon } from '../../utils/formatters';
 import { InstitutionLogo } from './InstitutionLogo';
 
@@ -71,7 +72,7 @@ export const SankeyDiagram: React.FC<SankeyDiagramProps> = ({
   } | null>(null);
 
   // Compute Layout Geometry
-  const { layoutNodes, layoutRibbons, totalFlow } = useMemo(() => {
+  const { layoutNodes, layoutRibbons, totalFlow, hasData } = useMemo(() => {
     // 1. Prepare Columns
     const col0: SankeyNode[] = incomeNodes.filter((n) => n.amount > 0);
     const col1: SankeyNode[] = accountNodes.filter((n) => n.amount > 0);
@@ -80,19 +81,24 @@ export const SankeyDiagram: React.FC<SankeyDiagramProps> = ({
       ...savingsNodes.filter((n) => n.amount > 0),
     ];
 
-    // If any column is empty, provide synthesized single baseline node
+    const hasData = col0.length > 0 || col1.length > 0 || col2.length > 0;
+    if (!hasData) {
+      return { layoutNodes: [], layoutRibbons: [], totalFlow: 0, hasData: false };
+    }
+
+    // Balance intermediate columns if partially present
     const safeCol0 =
       col0.length > 0
         ? col0
-        : [{ id: 'inc-default', name: 'Primary Income', amount: 10000, color: '#10B981', type: 'income' as const }];
+        : [{ id: 'inc-other', name: 'Other Income', amount: Math.max(1, col1.reduce((s, n) => s + n.amount, 0)), color: '#10B981', type: 'income' as const }];
     const safeCol1 =
       col1.length > 0
         ? col1
-        : [{ id: 'acc-default', name: 'Main Account', amount: 10000, color: '#6366F1', type: 'account' as const }];
+        : [{ id: 'acc-other', name: 'Other Balances', amount: Math.max(1, col0.reduce((s, n) => s + n.amount, 0)), color: '#6366F1', type: 'account' as const }];
     const safeCol2 =
       col2.length > 0
         ? col2
-        : [{ id: 'exp-default', name: 'Expenses & Savings', amount: 10000, color: '#F43F5E', type: 'expense' as const }];
+        : [{ id: 'exp-other', name: 'Retained Balances', amount: Math.max(1, safeCol0.reduce((s, n) => s + n.amount, 0)), color: '#38BDF8', type: 'savings' as const }];
 
     const totalIncome = safeCol0.reduce((s, n) => s + n.amount, 0);
     const totalAccounts = safeCol1.reduce((s, n) => s + n.amount, 0);
@@ -247,7 +253,7 @@ export const SankeyDiagram: React.FC<SankeyDiagramProps> = ({
       });
     });
 
-    return { layoutNodes: nodes, layoutRibbons: ribbons, totalFlow: flowBase };
+    return { layoutNodes: nodes, layoutRibbons: ribbons, totalFlow: flowBase, hasData: true };
   }, [incomeNodes, accountNodes, expenseNodes, savingsNodes]);
 
   return (
@@ -268,25 +274,39 @@ export const SankeyDiagram: React.FC<SankeyDiagramProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-4 text-xs font-medium text-zinc-400">
-          <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" /> Income Sources
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-indigo-400" /> Accounts & Wallets
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-rose-400" /> Outflows & Goals
-          </span>
-        </div>
+        {hasData && (
+          <div className="flex items-center gap-4 text-xs font-medium text-zinc-400">
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" /> Income Sources
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-indigo-400" /> Accounts & Wallets
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-rose-400" /> Outflows & Goals
+            </span>
+          </div>
+        )}
       </div>
 
-      {/* Sankey Column Stage Titles */}
-      <div className="grid grid-cols-3 text-center text-xs font-semibold tracking-wider uppercase text-zinc-500 mb-2 px-2">
-        <div className="text-left text-emerald-400/90 flex items-center gap-1.5 pl-2">
-          <span>1. Income Sources</span>
+      {!hasData ? (
+        <div className="py-14 sm:py-20 flex flex-col items-center justify-center text-center px-4">
+          <div className="w-12 h-12 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-zinc-400 mb-3.5">
+            <Activity className="w-5 h-5 text-indigo-400" />
+          </div>
+          <h4 className="text-sm font-semibold text-white">No Cashflow Recorded Yet</h4>
+          <p className="text-xs text-zinc-400 max-w-sm mt-1 leading-relaxed">
+            Record your income, expenses, and bank accounts to see a live visual diagram of how your money flows.
+          </p>
         </div>
-        <div className="text-center text-indigo-400/90 flex items-center justify-center gap-1.5">
+      ) : (
+        <>
+          {/* Sankey Column Stage Titles */}
+          <div className="grid grid-cols-3 text-center text-xs font-semibold tracking-wider uppercase text-zinc-500 mb-2 px-2">
+            <div className="text-left text-emerald-400/90 flex items-center gap-1.5 pl-2">
+              <span>1. Income Sources</span>
+            </div>
+            <div className="text-center text-indigo-400/90 flex items-center justify-center gap-1.5">
           <span>2. Deposit Accounts</span>
         </div>
         <div className="text-right text-rose-400/90 flex items-center justify-end gap-1.5 pr-2">
@@ -523,6 +543,8 @@ export const SankeyDiagram: React.FC<SankeyDiagramProps> = ({
           Hover ribbons or nodes to isolate specific financial pathways
         </span>
       </div>
+        </>
+      )}
     </div>
   );
 };

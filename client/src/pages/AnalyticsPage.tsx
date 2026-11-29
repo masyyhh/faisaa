@@ -152,80 +152,96 @@ export default function AnalyticsPage() {
   const incomeNodes: SankeyNode[] = useMemo(() => {
     const list = categoryData.incomeByCategory || [];
     if (list.length > 0) {
-      return list.map((i) => ({
-        id: `inc-${i.name}`,
-        name: i.name,
-        amount: Number(i.amount) || 0,
-        color: i.color || '#10B981',
-        type: 'income' as const,
-      }));
+      return list
+        .map((i) => ({
+          id: `inc-${i.name}`,
+          name: i.name,
+          amount: Number(i.amount) || 0,
+          color: i.color || '#10B981',
+          type: 'income' as const,
+        }))
+        .filter((n) => n.amount > 0);
     }
     const inc = Number(totals.totalIncome) || 0;
-    return [
-      {
-        id: 'inc-salary',
-        name: 'Salary & Earnings',
-        amount: inc > 0 ? inc : 35000,
-        color: '#10B981',
-        type: 'income' as const,
-      },
-    ];
+    if (inc > 0) {
+      return [
+        {
+          id: 'inc-total',
+          name: 'Total Income',
+          amount: inc,
+          color: '#10B981',
+          type: 'income' as const,
+        },
+      ];
+    }
+    return [];
   }, [categoryData.incomeByCategory, totals.totalIncome]);
 
   const accountNodes: SankeyNode[] = useMemo(() => {
     if (accounts.length > 0) {
-      return accounts.map((acc) => ({
-        id: acc.id,
-        name: acc.name,
-        amount: Math.max(100, Math.abs(Number(acc.balance) || 0)),
-        color: acc.color || '#6366F1',
-        institution: acc.institution,
-        type: 'account' as const,
-      }));
+      return accounts
+        .map((acc) => ({
+          id: acc.id,
+          name: acc.name,
+          amount: Math.abs(Number(acc.balance) || 0),
+          color: acc.color || '#6366F1',
+          institution: acc.institution,
+          type: 'account' as const,
+        }))
+        .filter((n) => n.amount > 0);
     }
-    return [
-      { id: 'acc-bml', name: 'BML Rufiyaa', amount: 25000, color: '#DC2626', institution: 'BML', type: 'account' as const },
-      { id: 'acc-mib', name: 'MIB Islamic', amount: 18000, color: '#059669', institution: 'MIB', type: 'account' as const },
-    ];
+    return [];
   }, [accounts]);
 
   const expenseNodes: SankeyNode[] = useMemo(() => {
     const list = spendingByCategory || [];
     if (list.length > 0) {
-      return list.slice(0, 6).map((c) => ({
-        id: `cat-${c.name}`,
-        name: c.name,
-        amount: Number(c.amount) || 0,
-        color: c.color || '#EC4899',
-        type: 'expense' as const,
-      }));
+      return list
+        .slice(0, 6)
+        .map((c) => ({
+          id: `cat-${c.name}`,
+          name: c.name,
+          amount: Number(c.amount) || 0,
+          color: c.color || '#EC4899',
+          type: 'expense' as const,
+        }))
+        .filter((n) => n.amount > 0);
     }
     const exp = Number(totals.totalExpenses) || 0;
-    return [
-      { id: 'cat-living', name: 'Living & Essentials', amount: exp > 0 ? exp : 18000, color: '#EC4899', type: 'expense' as const },
-    ];
+    if (exp > 0) {
+      return [
+        { id: 'cat-total', name: 'Total Expenses', amount: exp, color: '#EC4899', type: 'expense' as const },
+      ];
+    }
+    return [];
   }, [spendingByCategory, totals.totalExpenses]);
 
   const savingsNodes: SankeyNode[] = useMemo(() => {
     if (goals.length > 0) {
-      return goals.slice(0, 3).map((g) => ({
-        id: `goal-${g.id}`,
-        name: g.name,
-        amount: Math.max(100, Number(g.currentAmount) || 0),
-        color: g.color || '#38BDF8',
-        type: 'savings' as const,
-      }));
+      return goals
+        .slice(0, 3)
+        .map((g) => ({
+          id: `goal-${g.id}`,
+          name: g.name,
+          amount: Number(g.currentAmount) || 0,
+          color: g.color || '#38BDF8',
+          type: 'savings' as const,
+        }))
+        .filter((n) => n.amount > 0);
     }
     const net = Number(totals.netCashflow) || 0;
-    return [
-      {
-        id: 'savings-ret',
-        name: 'Retained Cashflow',
-        amount: net > 0 ? net : 7000,
-        color: '#38BDF8',
-        type: 'savings' as const,
-      },
-    ];
+    if (net > 0) {
+      return [
+        {
+          id: 'savings-ret',
+          name: 'Retained Cashflow',
+          amount: net,
+          color: '#38BDF8',
+          type: 'savings' as const,
+        },
+      ];
+    }
+    return [];
   }, [goals, totals.netCashflow]);
 
   if (loading && cashflowData.timeline.length === 0) {

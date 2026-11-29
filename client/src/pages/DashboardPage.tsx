@@ -624,11 +624,13 @@ export default function DashboardPage() {
                 </p>
                 <span className="text-[10px] text-zinc-500 block mt-0.5">
                   Peak spend days:{' '}
-                  {Object.entries(mlInsights.forecast.dayOfWeekMultipliers)
-                    .sort((a, b) => b[1] - a[1])
-                    .slice(0, 2)
-                    .map(([d, mult]) => `${d} (${mult}x)`)
-                    .join(', ')}
+                  {mlInsights.forecast.dailyDiscretionaryBurnRateMvr <= 0 || mlInsights.modelMetadata.trainingSampleCount === 0
+                    ? 'No history yet'
+                    : Object.entries(mlInsights.forecast.dayOfWeekMultipliers)
+                        .sort((a, b) => b[1] - a[1])
+                        .slice(0, 2)
+                        .map(([d, mult]) => `${d} (${mult}x)`)
+                        .join(', ')}
                 </span>
               </div>
             </div>
@@ -660,11 +662,14 @@ export default function DashboardPage() {
                   <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
                   <div>
                     <p className="text-xs font-semibold text-white">
-                      No statistical spending outliers or duplicate charges
+                      {mlInsights.modelMetadata.trainingSampleCount === 0
+                        ? 'Anomaly & Duplicate Radar Active'
+                        : 'No statistical spending outliers or duplicate charges'}
                     </p>
                     <p className="text-[11px] text-zinc-400 mt-0.5">
-                      Modified Z-Score (MAD) & 24h temporal duplicate scan checked{' '}
-                      {mlInsights.modelMetadata.trainingSampleCount} recent transactions locally.
+                      {mlInsights.modelMetadata.trainingSampleCount === 0
+                        ? 'Once you record transactions, on-device Z-score and duplicate detection will continuously monitor your cashflow.'
+                        : `Modified Z-Score (MAD) & 24h temporal duplicate scan checked ${mlInsights.modelMetadata.trainingSampleCount} recent transactions locally.`}
                     </p>
                   </div>
                 </div>

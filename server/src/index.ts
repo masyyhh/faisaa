@@ -40,11 +40,13 @@ app.use(
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: isProduction ? ["'self'"] : ["'self'", "'unsafe-inline'"],
+        scriptSrc: isProduction
+          ? ["'self'", 'https://static.cloudflareinsights.com']
+          : ["'self'", "'unsafe-inline'", 'https://static.cloudflareinsights.com'],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
         imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
-        connectSrc: ["'self'", 'https://api.telegram.org'],
+        connectSrc: ["'self'", 'https://api.telegram.org', 'https://cloudflareinsights.com'],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
         formAction: ["'self'"],
