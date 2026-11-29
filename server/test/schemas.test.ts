@@ -5,7 +5,10 @@ import {
   billSchema,
   forgotPasswordRequestSchema,
   resetPasswordConfirmSchema,
+  shoppingListSchema,
+  shoppingListItemInputSchema,
 } from '../src/validators/schemas.js';
+import { parseExpenseText } from '../src/services/telegramBotService.js';
 
 describe('Validation Schemas (schemas.ts)', () => {
   test('recurringTransactionSchema accepts BIWEEKLY and QUARTERLY frequencies', () => {
@@ -85,6 +88,43 @@ describe('Validation Schemas (schemas.ts)', () => {
         identifier: 'alex@faisaa.online',
         code: '123456',
         newPassword: 'short',
+      });
+    });
+  });
+
+  test('parseExpenseText safely handles special regex metacharacters without throwing', () => {
+    const mockAccounts: any[] = [
+      { id: 'acc-1', name: 'BML Checking', currency: 'MVR', isDefault: true, isActive: true },
+    ];
+    const mockCategories: any[] = [
+      { id: 'cat-1', name: 'Food & Dining', type: 'EXPENSE' },
+    ];
+    assert.doesNotThrow(() => {
+      const res = parseExpenseText('50 coffee (large) [test] + * ? bml', mockAccounts, mockCategories);
+      assert.ok(res);
+      assert.equal(res?.amount, 50);
+      assert.equal(res?.accountId, 'acc-1');
+    });
+  });
+
+  test('shoppingListSchema and shoppingListItemInputSchema validate lists and items properly', () => {
+    const validList = shoppingListSchema.parse({
+      name: 'Weekly Groceries',
+      store: 'Redwave',
+      currency: 'MVR',
+      items: [
+        { name: 'Milk', quantity: 2, estimatedPrice: 45 },
+      ],
+    });
+    assert.equal(validList.name, 'Weekly Groceries');
+    assert.equal(validList.items?.length, 1);
+    assert.equal(validList.items?.[0].quantity, 2);
+
+    assert.throws(() => {
+      shoppingListItemInputSchema.parse({
+        name: '',
+        quantity: -1,
+        estimatedPrice: -10,
       });
     });
   });

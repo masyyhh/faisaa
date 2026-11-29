@@ -33,6 +33,11 @@ import { sendTelegramMessageRaw } from '../services/telegramService.js';
  */
 function sanitizeUser(user: any) {
   if (!user) return null;
+  const hasPendingTelegramLink = Boolean(
+    user.telegramLinkingCode &&
+      user.telegramLinkingExpires &&
+      new Date(user.telegramLinkingExpires) > new Date()
+  );
   const {
     passwordHash: _pw,
     telegramLinkingCode: _code,
@@ -45,6 +50,7 @@ function sanitizeUser(user: any) {
 
   return {
     ...safe,
+    hasPendingTelegramLink,
     telegramBotToken: maskToken(safe.telegramBotToken),
   };
 }
@@ -217,6 +223,16 @@ export async function login(req: Request, res: Response, next: NextFunction) {
  */
 export async function refreshSession(req: Request, res: Response, next: NextFunction) {
   try {
+    if (req.cookies?.faisaa_refresh_token && !req.body?.refreshToken) {
+      const secFetchSite = req.headers['sec-fetch-site'];
+      const xRequestedWith = req.headers['x-requested-with'];
+      if (secFetchSite === 'cross-site' || (!secFetchSite && !xRequestedWith)) {
+        return res.status(403).json({
+          success: false,
+          message: 'Cross-site request blocked by anti-CSRF policy.',
+        });
+      }
+    }
     const rawRefreshToken = (req.cookies?.faisaa_refresh_token || req.body?.refreshToken) as string | undefined;
 
     if (!rawRefreshToken || typeof rawRefreshToken !== 'string') {
@@ -303,9 +319,12 @@ export async function refreshSession(req: Request, res: Response, next: NextFunc
 
 export async function getMe(req: Request, res: Response, next: NextFunction) {
   try {
+    const freshUser = await prisma.user.findUnique({
+      where: { id: req.user!.id },
+    });
     res.json({
       success: true,
-      user: sanitizeUser(req.user),
+      user: sanitizeUser(freshUser || req.user),
     });
   } catch (err) {
     next(err);
@@ -314,6 +333,16 @@ export async function getMe(req: Request, res: Response, next: NextFunction) {
 
 export async function logout(req: Request, res: Response, next: NextFunction) {
   try {
+    if (req.cookies?.faisaa_refresh_token && !req.body?.refreshToken) {
+      const secFetchSite = req.headers['sec-fetch-site'];
+      const xRequestedWith = req.headers['x-requested-with'];
+      if (secFetchSite === 'cross-site' || (!secFetchSite && !xRequestedWith)) {
+        return res.status(403).json({
+          success: false,
+          message: 'Cross-site request blocked by anti-CSRF policy.',
+        });
+      }
+    }
     const rawRefreshToken = (req.cookies?.faisaa_refresh_token || req.body?.refreshToken) as string | undefined;
     if (rawRefreshToken && typeof rawRefreshToken === 'string') {
       const tokenHash = hashToken(rawRefreshToken);

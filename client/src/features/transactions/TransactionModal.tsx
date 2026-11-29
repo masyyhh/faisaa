@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { Modal, Button } from '../../components/ui';
-import api, { Account, Category } from '../../services/api';
+import api, { Account, Category, CategoryPrediction } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { detectCategoryFromPayee, type CategorySuggestion } from '../../utils/categoryMatcher';
 
@@ -51,7 +51,7 @@ export default function TransactionModal() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [payeeHistoryMap, setPayeeHistoryMap] = useState<Record<string, { categoryId: string; categoryName: string }>>({});
-  const [suggestedCategory, setSuggestedCategory] = useState<CategorySuggestion | null>(null);
+  const [suggestedCategory, setSuggestedCategory] = useState<(CategorySuggestion & { mlConfidence?: number }) | null>(null);
   const [isSuggestionConfirmed, setIsSuggestionConfirmed] = useState(false);
   const [userManuallySelectedCategory, setUserManuallySelectedCategory] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -125,6 +125,34 @@ export default function TransactionModal() {
     loadMeta();
   }, [isOpen, defaultType, editTransaction]);
 
+  useEffect(() => {
+    if (!isOpen || type === 'TRANSFER' || payee.trim().length < 2) return;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api.post('/ml/classify-transaction', {
+          text: `${payee} ${description}`.trim(),
+          type,
+        });
+        const pred: CategoryPrediction | null = res.data?.prediction;
+        if (pred && pred.confidence >= 0.42) {
+          setSuggestedCategory({
+            categoryId: pred.categoryId,
+            categoryName: pred.categoryName,
+            source: pred.source === 'naive_bayes_user_history' ? 'history' : 'keyword',
+            mlConfidence: Math.round(pred.confidence * 100),
+          });
+          if (!userManuallySelectedCategory) {
+            setCategoryId(pred.categoryId);
+          }
+        }
+      } catch {
+        // Fallback to local matcher silently
+      }
+    }, 220);
+
+    return () => clearTimeout(timer);
+  }, [payee, description, type, isOpen, userManuallySelectedCategory]);
+
   const handlePayeeChange = (val: string) => {
     setPayee(val);
     if (type === 'TRANSFER') return;
@@ -136,7 +164,7 @@ export default function TransactionModal() {
         setCategoryId(match.categoryId);
         setIsSuggestionConfirmed(false);
       }
-    } else {
+    } else if (!val.trim()) {
       setSuggestedCategory(null);
       setIsSuggestionConfirmed(false);
     }
@@ -310,8 +338,12 @@ export default function TransactionModal() {
                   <span className="text-zinc-300 truncate">
                     Suggested: <strong className="text-white font-medium">{suggestedCategory.categoryName}</strong>
                   </span>
-                  <span className="text-[10px] text-zinc-500 hidden sm:inline">
-                    ({suggestedCategory.source === 'history' ? 'past match' : 'smart match'})
+                  <span className="text-[10px] text-indigo-300/80 hidden sm:inline">
+                    ({suggestedCategory.mlConfidence
+                      ? `${suggestedCategory.mlConfidence}% Naive Bayes ML`
+                      : suggestedCategory.source === 'history'
+                      ? 'past match'
+                      : 'smart match'})
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">

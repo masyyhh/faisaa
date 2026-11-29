@@ -1,0 +1,107 @@
+name: Continuous Deployment (Production)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy-to-droplet:
+    name: Deploy to DigitalOcean Droplet
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Trigger Automated Deployment via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER || 'root' }}
+          key: ${{ secrets.SSH_KEY }}
+          passphrase: ${{ secrets.SSH_PASSPHRASE }}
+          port: ${{ secrets.SSH_PORT || 22 }}
+          script_stop: true
+          script: |
+            echo "🚀 Starting automated deployment for Faisaa..."
+            git config --global --add safe.directory /var/www/faisaa
+            cd /var/www/faisaa
+
+            echo "📥 Pulling latest code from origin/main..."
+            git fetch origin main
+            git reset --hard origin/main
+
+            echo "📦 Installing clean dependencies..."
+            npm ci
+
+            echo "🔄 Applying Prisma PostgreSQL migrations..."
+            npm --prefix server run prisma:generate
+            npm --prefix server run prisma:deploy
+
+            echo "🏗️ Compiling full production bundle (Client & Server)..."
+            npm run build
+
+            echo "🔄 Zero-Downtime Reload via PM2 (Port 5002)..."
+            pm2 reload ecosystem.config.cjs --env production || pm2 start ecosystem.config.cjs --env production
+            pm2 save
+
+            echo "✅ Deployment finished successfully!"
+
+      - name: Await Application Bootstrap
+        run: sleep 8
+
+      - name: Post-Deployment Automated Health Probe
+        run: |
+          echo "🏥 Probing health endpoint: https://faisaa.online/api/health"
+          MAX_RETRIES=10
+          COUNT=0
+          SUCCESS=0
+
+          while [ $COUNT -lt $MAX_RETRIES ]; do
+            HTTP_CODE=$(curl -k -s -o /dev/null -w "%{http_code}" https://faisaa.online/api/health || echo "000")
+            echo "Attempt $((COUNT + 1))/$MAX_RETRIES: HTTP $HTTP_CODE"
+            if [ "$HTTP_CODE" -eq 200 ]; then
+              SUCCESS=1
+              break
+            fi
+            COUNT=$((COUNT + 1))
+            sleep 4
+          done
+
+          if [ $SUCCESS -eq 1 ]; then
+            echo "🎉 Health check passed: Faisaa is live on https://faisaa.online!"
+          else
+            echo "❌ Health check failed after $MAX_RETRIES attempts! Please check server PM2 logs."
+            exit 1
+          fi
+
+      - name: Dispatch Telegram Release Notification
+        if: always() && env.TELEGRAM_BOT_TOKEN != '' && env.TELEGRAM_ADMIN_CHAT_ID != ''
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
+        run: |
+          if [ "${{ job.status }}" = "success" ]; then
+            EMOJI="🚀"
+            STATUS_TEXT="SUCCESSFUL"
+          else
+            EMOJI="❌"
+            STATUS_TEXT="FAILED"
+          fi
+
+          COMMIT_MSG=$(echo "${{ github.event.head_commit.message }}" | head -n 1)
+          COMMIT_HASH=$(echo "${{ github.sha }}" | cut -c1-7)
+
+          MESSAGE="$EMOJI *Faisaa Production Release $STATUS_TEXT*%0A"
+          MESSAGE="$MESSAGE*Host:* \`faisaa.online\`%0A"
+          MESSAGE="$MESSAGE*Commit:* \`$COMMIT_HASH\` - $COMMIT_MSG%0A"
+          MESSAGE="$MESSAGE*Author:* @${{ github.actor }}%0A"
+          MESSAGE="$MESSAGE*Workflow:* [#${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})"
+
+          curl -s -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+            -d "chat_id=$TELEGRAM_ADMIN_CHAT_ID" \
+            -d "text=$MESSAGE" \
+            -d "parse_mode=Markdown" \
+            -d "disable_web_page_preview=true" || true

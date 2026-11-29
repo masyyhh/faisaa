@@ -21,11 +21,13 @@ export async function seedDatabase() {
     (await prisma.user.findUnique({ where: { email: 'alex@finora.io' } }));
 
   if (existingUser) {
-    // Ensure telegram credentials, username & MVR base currency are synced
+    // Ensure telegram credentials, username, demo password & MVR base currency are synced
+    const passwordHash = await bcrypt.hash('Password123!', 12);
     await prisma.user.update({
       where: { id: existingUser.id },
       data: {
         username: existingUser.username || 'alex',
+        passwordHash,
         currency: 'MVR',
         secondaryCurrency: 'USD',
         usdToMvrRate: existingUser.usdToMvrRate || 18.45,
@@ -34,7 +36,7 @@ export async function seedDatabase() {
         telegramChatId: process.env.TELEGRAM_CHAT_ID || null,
       },
     });
-    console.log(`✅ Demo user (${existingUser.email}) already exists. Skipping duplicate seed.`);
+    console.log(`✅ Demo user (${existingUser.email}) already exists. Synced demo credentials.`);
     return existingUser;
   }
 

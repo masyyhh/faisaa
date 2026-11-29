@@ -22,8 +22,7 @@ import {
   X,
   Menu,
   Coins,
-  Calendar,
-  Clock,
+  ShoppingCart,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api, { Notification, Transaction } from '../services/api';
@@ -55,6 +54,7 @@ const NAV_SECTIONS: NavSection[] = [
     title: 'Planning',
     items: [
       { name: 'Budgets', path: '/budgets', icon: PieChart },
+      { name: 'Shopping List', path: '/shopping-list', icon: ShoppingCart },
       { name: 'Goals', path: '/goals', icon: Target },
       { name: 'Bills', path: '/bills', icon: Receipt },
       { name: 'Loans & Debts', path: '/loans', icon: Coins },
@@ -101,14 +101,6 @@ export default function AppLayout() {
   const [searching, setSearching] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Live navbar clock ticker
-  const [currentDateTime, setCurrentDateTime] = useState<Date>(new Date());
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentDateTime(new Date());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     async function loadNotifications() {
@@ -344,50 +336,17 @@ export default function AppLayout() {
           {/* Minimalist Search Trigger */}
           <button
             onClick={() => setSearchOpen(true)}
-            className="flex-1 max-w-sm flex items-center justify-between gap-2 px-2.5 sm:px-3 py-1.5 rounded-lg bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.06] text-zinc-400 text-xs transition-colors cursor-pointer min-w-0"
+            className="flex-1 max-w-xs sm:max-w-sm flex items-center justify-between gap-2 px-2.5 sm:px-3 py-1.5 rounded-lg bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.06] text-zinc-400 text-xs transition-colors cursor-pointer min-w-0"
           >
             <span className="flex items-center gap-2 truncate">
               <Search className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-              <span className="hidden sm:inline">Search transactions...</span>
-              <span className="sm:hidden text-zinc-500">Search...</span>
+              <span className="hidden sm:inline truncate">Search transactions...</span>
+              <span className="sm:hidden text-zinc-400 truncate">Search...</span>
             </span>
             <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-medium bg-white/[0.05] rounded text-zinc-400">
               ⌘K
             </kbd>
           </button>
-
-          {/* Live Day & Time Indicator */}
-          <div className="hidden sm:flex items-center gap-1.5 md:gap-2 px-2.5 sm:px-3 py-1.5 rounded-lg bg-white/[0.03] border border-white/[0.06] text-zinc-300 text-xs font-medium select-none shrink-0">
-            <Calendar className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-            <span className="text-zinc-200 font-medium">
-              {currentDateTime.toLocaleDateString('en-US', {
-                weekday: 'short',
-                month: 'short',
-                day: 'numeric',
-              })}
-            </span>
-            <span className="text-zinc-600 font-mono">•</span>
-            <Clock className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-            <span className="tabular-nums font-mono text-white text-xs font-semibold">
-              {currentDateTime.toLocaleTimeString('en-US', {
-                hour: 'numeric',
-                minute: '2-digit',
-                second: '2-digit',
-                hour12: true,
-              })}
-            </span>
-          </div>
-
-          <div className="flex sm:hidden items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.03] border border-white/[0.06] text-zinc-300 font-mono text-[11px] select-none shrink-0">
-            <Clock className="w-3 h-3 text-indigo-400 shrink-0" />
-            <span className="tabular-nums text-white font-medium">
-              {currentDateTime.toLocaleTimeString('en-US', {
-                hour: 'numeric',
-                minute: '2-digit',
-                hour12: true,
-              })}
-            </span>
-          </div>
 
           {/* Right Controls */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -424,14 +383,14 @@ export default function AppLayout() {
               )}
             </button>
 
-            {/* Quick Add Button */}
+            {/* Quick Add Button - shown on sm+; on mobile, the central bottom navigation FAB is used */}
             <button
               onClick={() => openTransactionModal('EXPENSE')}
               title="Add new transaction (Press 'N')"
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Add</span>
+              <span>Add</span>
               <kbd className="hidden md:inline-block ml-0.5 px-1 py-0.2 text-[9px] font-mono bg-white/20 rounded">N</kbd>
             </button>
 

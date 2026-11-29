@@ -291,40 +291,57 @@ export async function payBill(req: Request, res: Response, next: NextFunction): 
     }
 
     const actualAmount =
-      paidAmount !== undefined && Number(paidAmount) > 0 ? Number(paidAmount) : existing.amount;
+      paidAmount !== undefined && Number.isFinite(Number(paidAmount)) && Number(paidAmount) > 0
+        ? Number(paidAmount)
+        : existing.amount;
     const accountToUse = customAccountId || existing.accountId;
+
+    let verifiedAccount: { id: string; currency: string } | null = null;
+    if (recordTransaction && accountToUse) {
+      verifiedAccount = await prisma.account.findFirst({
+        where: { id: String(accountToUse), userId: req.user!.id },
+        select: { id: true, currency: true },
+      });
+      if (!verifiedAccount) {
+        res.status(403).json({
+          success: false,
+          message: 'Selected payment account not found or unauthorized.',
+        });
+        return;
+      }
+    }
+
+    const isOneTime = existing.frequency === 'ONE_TIME';
 
     // Calculate next due date based on frequency
     const nextDue = new Date(existing.dueDate);
-    if (existing.frequency === 'WEEKLY') nextDue.setDate(nextDue.getDate() + 7);
-    else if (existing.frequency === 'BIWEEKLY') nextDue.setDate(nextDue.getDate() + 14);
-    else if (existing.frequency === 'QUARTERLY') nextDue.setMonth(nextDue.getMonth() + 3);
-    else if (existing.frequency === 'YEARLY') nextDue.setFullYear(nextDue.getFullYear() + 1);
-    else nextDue.setMonth(nextDue.getMonth() + 1);
+    if (!isOneTime) {
+      if (existing.frequency === 'WEEKLY') nextDue.setDate(nextDue.getDate() + 7);
+      else if (existing.frequency === 'BIWEEKLY') nextDue.setDate(nextDue.getDate() + 14);
+      else if (existing.frequency === 'QUARTERLY') nextDue.setMonth(nextDue.getMonth() + 3);
+      else if (existing.frequency === 'YEARLY') nextDue.setFullYear(nextDue.getFullYear() + 1);
+      else nextDue.setMonth(nextDue.getMonth() + 1);
+    }
 
     const updated = await prisma.$transaction(async (tx) => {
-      if (recordTransaction && accountToUse) {
-        const account = await tx.account.findUnique({
-          where: { id: accountToUse },
-        });
-
+      if (recordTransaction && verifiedAccount) {
         await tx.account.update({
-          where: { id: accountToUse },
+          where: { id: verifiedAccount.id },
           data: { balance: { decrement: actualAmount } },
         });
 
         await tx.transaction.create({
           data: {
             userId: req.user!.id,
-            accountId: accountToUse,
+            accountId: verifiedAccount.id,
             categoryId: existing.categoryId,
             type: 'EXPENSE',
             amount: actualAmount,
-            currency: account?.currency || 'MVR',
+            currency: verifiedAccount.currency || 'MVR',
             payee: existing.name,
             description: `Bill payment: ${existing.name}`,
             date: new Date(),
-            isRecurring: true,
+            isRecurring: !isOneTime,
           },
         });
       }
@@ -332,7 +349,7 @@ export async function payBill(req: Request, res: Response, next: NextFunction): 
       return tx.bill.update({
         where: { id },
         data: {
-          status: 'UPCOMING',
+          status: isOneTime ? 'PAID' : 'UPCOMING',
           lastPaidDate: new Date(),
           dueDate: nextDue,
         },

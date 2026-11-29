@@ -34,13 +34,26 @@ export async function getAccounts(req: Request, res: Response, next: NextFunctio
       defaultCandidate.isDefault = true;
     }
 
+    const convertToAccCurrency = (amount: number, txCurrency: string, accCurrency: string) => {
+      if (!txCurrency || txCurrency === accCurrency) return amount;
+      if (txCurrency === 'USD' && accCurrency === 'MVR') return amount * rate;
+      if (txCurrency === 'MVR' && accCurrency === 'USD') return rate > 0 ? amount / rate : amount;
+      return amount;
+    };
+
     const enriched = accounts.map((acc) => {
-      const monthlyIncome = acc.transactions
-        .filter((t) => t.type === 'INCOME')
-        .reduce((sum, t) => sum + t.amount, 0);
-      const monthlyExpenses = acc.transactions
-        .filter((t) => t.type === 'EXPENSE')
-        .reduce((sum, t) => sum + t.amount, 0);
+      const monthlyIncome = Number(
+        acc.transactions
+          .filter((t) => t.type === 'INCOME')
+          .reduce((sum, t) => sum + convertToAccCurrency(t.amount, t.currency, acc.currency), 0)
+          .toFixed(2)
+      );
+      const monthlyExpenses = Number(
+        acc.transactions
+          .filter((t) => t.type === 'EXPENSE')
+          .reduce((sum, t) => sum + convertToAccCurrency(t.amount, t.currency, acc.currency), 0)
+          .toFixed(2)
+      );
       const { transactions, ...rest } = acc;
 
       const balanceInMvr = toMVR(acc.balance, acc.currency, rate);
@@ -110,9 +123,20 @@ export async function getAccountById(req: Request, res: Response, next: NextFunc
         },
       }),
       prisma.transaction.findMany({
-        where: { accountId: id, userId },
+        where: {
+          userId,
+          OR: [{ accountId: id }, { transferToAccountId: id }],
+        },
         orderBy: { date: 'asc' },
-        select: { type: true, amount: true, currency: true, date: true },
+        select: {
+          accountId: true,
+          transferToAccountId: true,
+          type: true,
+          amount: true,
+          currency: true,
+          exchangeRateUsed: true,
+          date: true,
+        },
       }),
     ]);
 
@@ -123,12 +147,27 @@ export async function getAccountById(req: Request, res: Response, next: NextFunc
       });
     }
 
-    const totalIncome = allTxs
-      .filter((t) => t.type === 'INCOME')
-      .reduce((s, t) => s + t.amount, 0);
-    const totalExpenses = allTxs
-      .filter((t) => t.type === 'EXPENSE')
-      .reduce((s, t) => s + t.amount, 0);
+    const convertToAcc = (amount: number, txCurrency: string | null | undefined, txRate?: number | null) => {
+      const r = Number(txRate || rate || 15.42);
+      const c = txCurrency || account.currency || 'MVR';
+      if (c === account.currency) return amount;
+      if (c === 'USD' && account.currency === 'MVR') return amount * r;
+      if (c === 'MVR' && account.currency === 'USD') return r > 0 ? amount / r : amount;
+      return amount;
+    };
+
+    const totalIncome = Number(
+      allTxs
+        .filter((t) => t.accountId === id && t.type === 'INCOME')
+        .reduce((s, t) => s + convertToAcc(t.amount, t.currency, t.exchangeRateUsed), 0)
+        .toFixed(2)
+    );
+    const totalExpenses = Number(
+      allTxs
+        .filter((t) => t.accountId === id && t.type === 'EXPENSE')
+        .reduce((s, t) => s + convertToAcc(t.amount, t.currency, t.exchangeRateUsed), 0)
+        .toFixed(2)
+    );
 
     const now = new Date();
     const balanceHistory: Array<{ month: string; balance: number }> = [];
@@ -140,9 +179,15 @@ export async function getAccountById(req: Request, res: Response, next: NextFunc
       const txsAfterPeriod = allTxs.filter((t) => new Date(t.date) >= nextMDate);
       let netAfter = 0;
       for (const tx of txsAfterPeriod) {
-        if (tx.type === 'INCOME') netAfter += tx.amount;
-        else if (tx.type === 'EXPENSE') netAfter -= tx.amount;
-        else if (tx.type === 'TRANSFER') netAfter -= tx.amount;
+        const convertedAmt = convertToAcc(tx.amount, tx.currency, tx.exchangeRateUsed);
+        if (tx.accountId === id) {
+          if (tx.type === 'INCOME') netAfter += convertedAmt;
+          else if (tx.type === 'EXPENSE') netAfter -= convertedAmt;
+          else if (tx.type === 'TRANSFER') netAfter -= convertedAmt;
+        }
+        if (tx.transferToAccountId === id && tx.type === 'TRANSFER') {
+          netAfter += convertedAmt;
+        }
       }
 
       balanceHistory.push({

@@ -4,6 +4,7 @@ import { sendTelegramMessageRaw } from './telegramService.js';
 import { getBriefingData, formatBriefingMarkdown } from './briefingService.js';
 import { decrypt, hashToken } from '../utils/crypto.js';
 import { DEFAULT_USD_TO_MVR_RATE } from '../utils/currency.js';
+import { predictCategoryNaiveBayes, predictShoppingItemDetails } from './mlEngine.js';
 
 // Rate limiting & lockout on Telegram account linking attempts (OWASP Brute-Force Defense)
 interface FailedLinkTracker {
@@ -137,15 +138,18 @@ export function parseExpenseText(
   let targetAccount: Account | null = null;
   const words = remainder.split(/\s+/);
   for (const word of words) {
+    const cleanWord = word.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!cleanWord) continue;
     const matchedAcc = accounts.find((a) =>
-      a.name.toLowerCase().includes(word.toLowerCase()) ||
-      (word.toLowerCase() === 'bml' && /bml|bank/i.test(a.name)) ||
-      (word.toLowerCase() === 'mib' && /mib/i.test(a.name)) ||
-      (word.toLowerCase() === 'cash' && /cash|wallet/i.test(a.name))
+      a.name.toLowerCase().includes(cleanWord.toLowerCase()) ||
+      (cleanWord.toLowerCase() === 'bml' && /bml|bank/i.test(a.name)) ||
+      (cleanWord.toLowerCase() === 'mib' && /mib/i.test(a.name)) ||
+      (cleanWord.toLowerCase() === 'cash' && /cash|wallet/i.test(a.name))
     );
     if (matchedAcc) {
       targetAccount = matchedAcc;
-      remainder = remainder.replace(new RegExp(`\\b${word}\\b`, 'i'), '').trim();
+      const escapedWord = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      remainder = remainder.replace(new RegExp(`(?:^|\\s)${escapedWord}(?=\\s|$)`, 'i'), ' ').trim();
       break;
     }
   }
@@ -232,9 +236,11 @@ export async function handleTelegramWebhookUpdate(
 
   const chatId = String(message.chat?.id || 'simulation');
   const text: string = message.text.trim();
-  console.log(`[TelegramBot] Incoming message from chatId=${chatId}: "${text}"`);
+  if (process.env.NODE_ENV !== 'production') {
+    console.log(`[TelegramBot] Incoming message from chatId=${chatId}`);
+  }
 
-  // Helper to resolve an active decrypted bot token
+  // Helper to resolve an active decrypted bot token strictly from the target user or global server env
   const resolveBotToken = async (potentialUser?: any): Promise<string | null> => {
     const raw =
       potentialUser?.telegramBotToken ||
@@ -243,16 +249,6 @@ export async function handleTelegramWebhookUpdate(
 
     if (raw) {
       const dec = decrypt(raw);
-      if (dec) return dec;
-    }
-
-    // Fallback: check if any user in DB has a configured bot token
-    const anyUser = await prisma.user.findFirst({
-      where: { telegramBotToken: { not: null } },
-      select: { telegramBotToken: true },
-    });
-    if (anyUser?.telegramBotToken) {
-      const dec = decrypt(anyUser.telegramBotToken);
       if (dec) return dec;
     }
 
@@ -436,7 +432,9 @@ export async function handleTelegramWebhookUpdate(
 
   // 3. If user is still not linked:
   if (!user) {
-    console.warn(`[TelegramBot] Unlinked command from chatId=${chatId}: "${text}"`);
+    if (process.env.NODE_ENV !== 'production') {
+      console.warn(`[TelegramBot] Unlinked command from chatId=${chatId}`);
+    }
     await safeSend(chatId,
       `👋 *Welcome to Faisaa Expense Bot!*\n\n` +
       `Your Telegram Chat ID is: \`${chatId}\`\n\n` +
@@ -463,8 +461,106 @@ export async function handleTelegramWebhookUpdate(
       `• \`/today\` — Today's transactions & spending\n` +
       `• \`/briefing\` — Full morning financial report\n` +
       `• \`/bills\` — Upcoming unpaid bills\n` +
+      `• \`/list\` — View your active shopping list\n` +
+      `• \`/add Milk 45\` — Add item to active shopping list\n` +
       `• \`/help\` — View this guide`;
     await safeSend(chatId, helpMsg);
+    return { handled: true };
+  }
+
+  if (lowerCmd === '/list' || lowerCmd === '/shopping') {
+    const activeList = await prisma.shoppingList.findFirst({
+      where: { userId: user.id, status: 'ACTIVE' },
+      orderBy: { updatedAt: 'desc' },
+      include: { items: { orderBy: [{ isChecked: 'asc' }, { createdAt: 'asc' }] } },
+    });
+
+    if (!activeList || activeList.items.length === 0) {
+      await safeSend(
+        chatId,
+        `🛒 *Shopping List:*\n\nNo active shopping list items found. Send \`/add Milk 45\` to create or add items!`
+      );
+      return { handled: true };
+    }
+
+    let estTotal = 0;
+    let msg = `🛒 *${activeList.name}*${activeList.store ? ` _(${activeList.store})_` : ''}:\n\n`;
+    for (const item of activeList.items) {
+      const qty = Number(item.quantity) || 1;
+      const unitPrice = item.actualPrice ?? item.estimatedPrice ?? 0;
+      const lineTotal = unitPrice * qty;
+      estTotal += lineTotal;
+      const checkIcon = item.isChecked ? '✅' : '⬜';
+      msg += `${checkIcon} *${item.name}*${qty !== 1 ? ` (x${qty})` : ''} — ${activeList.currency} ${lineTotal.toFixed(2)}\n`;
+    }
+    msg += `\n*Estimated Total:* ${activeList.currency} ${estTotal.toFixed(2)}`;
+    await safeSend(chatId, msg);
+    return { handled: true };
+  }
+
+  if (lowerCmd.startsWith('/add ')) {
+    const rawItemText = text.slice(5).trim();
+    if (!rawItemText) {
+      await safeSend(chatId, `Usage: \`/add <item name> [price]\` (e.g. \`/add Almond Milk 65\`)`);
+      return { handled: true };
+    }
+
+    // Parse optional trailing price e.g. "2x Milk 45" or "Milk 45"
+    let quantity = 1;
+    let remaining = rawItemText;
+    const qtyMatch = remaining.match(/^(\d+(?:\.\d+)?)\s*[xX*]\s+(.+)$/);
+    if (qtyMatch) {
+      quantity = parseFloat(qtyMatch[1]) || 1;
+      remaining = qtyMatch[2].trim();
+    }
+
+    let estimatedPrice = 0;
+    let itemName = remaining;
+    const priceMatch = remaining.match(/^(.+?)\s+(\d+(?:\.\d{1,2})?)$/);
+    if (priceMatch) {
+      itemName = priceMatch[1].trim();
+      estimatedPrice = parseFloat(priceMatch[2]) || 0;
+    }
+
+    let activeList = await prisma.shoppingList.findFirst({
+      where: { userId: user.id, status: 'ACTIVE' },
+      orderBy: { updatedAt: 'desc' },
+    });
+
+    if (!activeList) {
+      const groceryCat = user.categories?.find((c: Category) =>
+        c.name.toLowerCase().includes('grocer') || c.name.toLowerCase().includes('shop')
+      );
+      const defaultAcc =
+        user.accounts?.find((a: Account) => a.isDefault && a.isActive) || user.accounts?.[0];
+      activeList = await prisma.shoppingList.create({
+        data: {
+          userId: user.id,
+          name: 'Shopping List',
+          currency: user.currency || 'MVR',
+          accountId: defaultAcc?.id || null,
+          categoryId: groceryCat?.id || null,
+          status: 'ACTIVE',
+        },
+      });
+    }
+
+    const createdItem = await prisma.shoppingListItem.create({
+      data: {
+        listId: activeList.id,
+        userId: user.id,
+        name: capitalizeWords(itemName),
+        quantity,
+        estimatedPrice,
+      },
+    });
+
+    await safeSend(
+      chatId,
+      `🛒 Added *${createdItem.name}*${quantity !== 1 ? ` (x${quantity})` : ''}${
+        estimatedPrice > 0 ? ` — ${activeList.currency} ${(estimatedPrice * quantity).toFixed(2)}` : ''
+      } to *${activeList.name}*!\n_Type /list to view your cart._`
+    );
     return { handled: true };
   }
 
@@ -569,21 +665,32 @@ export async function handleTelegramWebhookUpdate(
     return { handled: true };
   }
 
-  // 5. Natural Expense / Income Parsing with historical memory
+  // 5. Natural Expense / Income Parsing with historical memory & On-Device Naive Bayes ML
   const recentTxs = await prisma.transaction.findMany({
     where: { userId: user.id, categoryId: { not: null } },
     orderBy: { date: 'desc' },
-    take: 60,
-    select: { payee: true, categoryId: true },
+    take: 250,
+    select: { payee: true, description: true, categoryId: true, type: true },
   });
   const pastPayeeMap: Record<string, string> = {};
   for (const t of recentTxs) {
-    if (t.payee && t.categoryId) {
+    if (t.payee && t.categoryId && !pastPayeeMap[t.payee.toLowerCase().trim()]) {
       pastPayeeMap[t.payee.toLowerCase().trim()] = t.categoryId;
     }
   }
 
   const parsed = parseExpenseText(text, user.accounts, user.categories, pastPayeeMap);
+  if (parsed && user.categories?.length > 0) {
+    const mlPred = predictCategoryNaiveBayes(
+      parsed.payee,
+      parsed.type,
+      user.categories,
+      recentTxs
+    );
+    if (mlPred && mlPred.confidence >= 0.45) {
+      parsed.categoryId = mlPred.categoryId;
+    }
+  }
   if (!parsed || !parsed.targetAccount) {
     await safeSend(chatId,
       `❓ Could not understand "${text}".\n\nTry typing: \`50 coffee\` or \`120 lunch bml\` or type \`/help\` for examples.`
@@ -592,17 +699,27 @@ export async function handleTelegramWebhookUpdate(
   }
 
   try {
+    const rate = Number(user.usdToMvrRate || DEFAULT_USD_TO_MVR_RATE);
+    const accCurrency = parsed.targetAccount.currency || 'MVR';
+    let balanceDelta = parsed.amount;
+    if (parsed.currency !== accCurrency) {
+      balanceDelta =
+        parsed.currency === 'USD' && accCurrency === 'MVR'
+          ? Number((parsed.amount * rate).toFixed(2))
+          : Number((parsed.amount / rate).toFixed(2));
+    }
+
     const createdTx = await prisma.$transaction(async (tx) => {
-      // 1. Update account balance
+      // 1. Update account balance (converted to account's native currency if needed)
       if (parsed.type === 'INCOME') {
         await tx.account.update({
           where: { id: parsed.accountId },
-          data: { balance: { increment: parsed.amount } },
+          data: { balance: { increment: balanceDelta } },
         });
       } else {
         await tx.account.update({
           where: { id: parsed.accountId },
-          data: { balance: { decrement: parsed.amount } },
+          data: { balance: { decrement: balanceDelta } },
         });
       }
 
@@ -615,7 +732,7 @@ export async function handleTelegramWebhookUpdate(
           type: parsed.type,
           amount: parsed.amount,
           currency: parsed.currency,
-          exchangeRateUsed: user.usdToMvrRate || DEFAULT_USD_TO_MVR_RATE,
+          exchangeRateUsed: rate,
           payee: parsed.payee,
           description: parsed.description,
           date: new Date(),

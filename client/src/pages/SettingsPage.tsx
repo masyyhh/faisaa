@@ -241,8 +241,8 @@ export default function SettingsPage() {
       try {
         const { data } = await api.get('/auth/me');
         if (data.success && data.user) {
-          // Check if user's telegramChatId is set and linkingCode was consumed
-          if (data.user.telegramChatId && !data.user.telegramLinkingCode) {
+          // Check if user's telegramChatId is set and the pending linking code was consumed
+          if (data.user.telegramChatId && data.user.hasPendingTelegramLink === false) {
             setLinkingCode(null);
             setProfileForm((prev) => ({
               ...prev,

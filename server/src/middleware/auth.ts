@@ -153,7 +153,8 @@ export async function protect(
       const isMutating = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method);
       if (isMutating) {
         const secFetchSite = req.headers['sec-fetch-site'];
-        if (secFetchSite === 'cross-site') {
+        const xRequestedWith = req.headers['x-requested-with'];
+        if (secFetchSite === 'cross-site' || (!secFetchSite && !xRequestedWith)) {
           return res.status(403).json({
             success: false,
             message: 'Cross-site request blocked by anti-CSRF policy.',

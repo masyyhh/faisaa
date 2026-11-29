@@ -592,7 +592,7 @@ export default function TransactionsPage() {
                             <AnimatedNumber
                               value={tx.amount}
                               prefix={tx.type === 'INCOME' ? '+' : tx.type === 'EXPENSE' ? '-' : ''}
-                              currency={currency}
+                              currency={tx.currency || tx.account?.currency || currency}
                               hide={hide}
                             />
                           </span>
@@ -678,7 +678,7 @@ export default function TransactionsPage() {
                           <AnimatedNumber
                             value={tx.amount}
                             prefix={tx.type === 'INCOME' ? '+' : tx.type === 'EXPENSE' ? '-' : ''}
-                            currency={currency}
+                            currency={tx.currency || tx.account?.currency || currency}
                             hide={hide}
                           />
                         </span>
@@ -867,7 +867,7 @@ export default function TransactionsPage() {
                 <AnimatedNumber
                   value={detailTx.amount}
                   prefix={detailTx.type === 'INCOME' ? '+' : '-'}
-                  currency={currency}
+                  currency={detailTx.currency || detailTx.account?.currency || currency}
                   hide={hide}
                 />
               </div>
@@ -1075,7 +1075,7 @@ export default function TransactionsPage() {
         title="Delete Transaction"
         message={`Are you sure you want to delete "${deleteTarget?.payee}" (${formatCurrency(
           deleteTarget?.amount,
-          currency
+          deleteTarget?.currency || deleteTarget?.account?.currency || currency
         )})? Your account balance will be automatically reversed.`}
       />
     </div>

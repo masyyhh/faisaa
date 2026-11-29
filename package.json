@@ -18,6 +18,10 @@
     "prisma:migrate": "npm --prefix server run prisma:migrate",
     "prisma:deploy": "npm --prefix server run prisma:deploy",
     "seed": "npm --prefix server run seed",
-    "postinstall": "npm --prefix server install && npm --prefix client install"
+    "postinstall": "npm --prefix server install && npm --prefix client install",
+    "ci:check": "npm run typecheck && npm test && npm run build",
+    "docker:build": "docker build -t faisaa:latest .",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down"
   }
 }

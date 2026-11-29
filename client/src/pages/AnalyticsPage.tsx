@@ -15,9 +15,11 @@ import {
   Tooltip,
   CartesianGrid,
   Legend,
+  ComposedChart,
 } from 'recharts';
+import { Brain, AlertTriangle, ShieldCheck, Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import api, { Account } from '../services/api';
+import api, { Account, MLInsightsResponse } from '../services/api';
 import {
   Card,
   Badge,
@@ -105,6 +107,7 @@ export default function AnalyticsPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [goals, setGoals] = useState<any[]>([]);
   const [budgetPerf, setBudgetPerf] = useState<BudgetPerformanceItem[]>([]);
+  const [mlInsights, setMlInsights] = useState<MLInsightsResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
   const loadAnalytics = useCallback(async () => {
@@ -114,12 +117,13 @@ export default function AnalyticsPage() {
         range,
         ...(range === 'custom' ? { startDate: customStart, endDate: customEnd } : {}),
       };
-      const [cfRes, catRes, accRes, budRes, goalRes] = await Promise.all([
+      const [cfRes, catRes, accRes, budRes, goalRes, mlRes] = await Promise.all([
         api.get('/analytics/cashflow', { params }),
         api.get('/analytics/categories', { params }),
         api.get('/accounts'),
         api.get('/analytics/budgets'),
         api.get('/goals').catch(() => ({ data: { success: false, goals: [] } })),
+        api.get('/ml/insights').catch(() => ({ data: null })),
       ]);
 
       if (cfRes.data.success) setCashflowData(cfRes.data);
@@ -127,6 +131,7 @@ export default function AnalyticsPage() {
       if (accRes.data.success) setAccounts(accRes.data.accounts || []);
       if (budRes.data.success) setBudgetPerf(budRes.data.performance || []);
       if (goalRes.data.success) setGoals(goalRes.data.goals || []);
+      if (mlRes.data?.success) setMlInsights(mlRes.data);
     } catch (err) {
       console.error('Failed to load analytics:', err);
     } finally {
@@ -363,6 +368,170 @@ export default function AnalyticsPage() {
           </p>
         </Card>
       </div>
+
+      {/* On-Device Machine Learning Suite: Holt-Winters 30-Day Forecaster & Unsupervised Anomaly Detector */}
+      {mlInsights && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <Card className="lg:col-span-7 min-w-0 border-indigo-500/25">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Brain className="w-4 h-4 text-indigo-400" />
+                  <h3 className="text-base font-bold text-white">
+                    Holt-Winters 30-Day Balance Forecaster
+                  </h3>
+                  <Badge variant="purple">90% Confidence Band</Badge>
+                </div>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  On-device double exponential smoothing (α=0.28, β=0.08) + day-of-week seasonality + scheduled bills
+                </p>
+              </div>
+              <div className="text-right">
+                <span className="text-[11px] text-zinc-400 block">Projected in 30 Days</span>
+                <span className="text-sm font-bold text-emerald-400 tabular-nums">
+                  {formatCurrency(mlInsights.forecast.projected30DayBalanceMvr, currency, hide)}
+                </span>
+              </div>
+            </div>
+
+            <div className="h-68 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={mlInsights.forecast.timeline}>
+                  <defs>
+                    <linearGradient id="hwBandGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#6366F1" stopOpacity={0.22} />
+                      <stop offset="95%" stopColor="#6366F1" stopOpacity={0.03} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
+                  <XAxis dataKey="dayLabel" stroke="#64748B" fontSize={10} minTickGap={16} />
+                  <YAxis
+                    stroke="#64748B"
+                    fontSize={11}
+                    tickFormatter={(v) => `${Math.round(Number(v) / 1000)}k`}
+                  />
+                  <Tooltip
+                    formatter={(v: any, name: any) => [
+                      formatCurrency(Number(v) || 0, currency, hide),
+                      name,
+                    ]}
+                    contentStyle={{
+                      backgroundColor: '#121523',
+                      borderColor: 'rgba(255,255,255,0.1)',
+                      borderRadius: '12px',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '11px' }} />
+                  <Area
+                    type="monotone"
+                    dataKey="upperBound90"
+                    name="90% Upper Bound"
+                    stroke="none"
+                    fill="url(#hwBandGrad)"
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="actualBalance"
+                    name="Historical Balance"
+                    stroke="#10B981"
+                    strokeWidth={2.5}
+                    dot={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="projectedBalance"
+                    name="Holt-Winters Forecast"
+                    stroke="#818CF8"
+                    strokeWidth={2.25}
+                    strokeDasharray="4 4"
+                    dot={false}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+
+          <Card className="lg:col-span-5 min-w-0 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-400" />
+                  <h3 className="text-base font-bold text-white">
+                    Unsupervised Anomaly Inspector
+                  </h3>
+                </div>
+                <Badge variant={mlInsights.anomalies.length > 0 ? 'warning' : 'success'}>
+                  {mlInsights.anomalies.length} Detected
+                </Badge>
+              </div>
+              <p className="text-xs text-slate-400 mb-3.5">
+                Robust Modified Z-Score via Median Absolute Deviation (Z = 0.6745 × |x - median| / MAD) & 24h duplicate scan
+              </p>
+
+              {mlInsights.anomalies.length === 0 ? (
+                <div className="p-5 rounded-xl bg-emerald-500/[0.05] border border-emerald-500/20 flex items-center gap-3">
+                  <ShieldCheck className="w-6 h-6 text-emerald-400 shrink-0" />
+                  <div>
+                    <p className="text-xs font-semibold text-white">
+                      Zero spending anomalies or duplicate charges found
+                    </p>
+                    <p className="text-[11px] text-zinc-400 mt-0.5">
+                      All recent transactions fall within normal category & merchant statistical bounds.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                  {mlInsights.anomalies.map((anom) => (
+                    <div
+                      key={anom.id}
+                      className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.07] space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-xs font-bold text-white truncate">
+                            {anom.payee}
+                          </span>
+                          <Badge
+                            variant={
+                              anom.type === 'POTENTIAL_DUPLICATE' ? 'danger' : 'warning'
+                            }
+                          >
+                            {anom.type === 'POTENTIAL_DUPLICATE'
+                              ? 'Duplicate Alert'
+                              : `Z = ${anom.zScore}`}
+                          </Badge>
+                        </div>
+                        <span className="text-xs font-bold text-rose-400 tabular-nums shrink-0">
+                          {formatCurrency(anom.amount, anom.currency, hide)}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-300 leading-relaxed">
+                        {anom.explanation}
+                      </p>
+                      <div className="flex items-center justify-between text-[10px] text-zinc-500 pt-1">
+                        <span>Category: {anom.categoryName}</span>
+                        <span>
+                          Normal median: {formatCurrency(anom.baselineMedianMvr, 'MVR', hide)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-zinc-400">
+              <span className="flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+                {mlInsights.modelMetadata.privacyMode}
+              </span>
+              <span>{mlInsights.modelMetadata.trainingSampleCount} records analyzed</span>
+            </div>
+          </Card>
+        </div>
+      )}
 
       {/* Sankey Cashflow Diagram (Money Flow) */}
       {(viewTab === 'all' || viewTab === 'sankey') && (
@@ -629,7 +798,10 @@ export default function AnalyticsPage() {
               <h3 className="text-base font-bold text-white">8. Cumulative Savings Growth</h3>
               <p className="text-xs text-slate-400">Compounding liquid & reserve accumulation</p>
             </div>
-            <Badge variant="success">+24.6% Growth</Badge>
+            <Badge variant={(totals.savingsRate ?? 0) >= 0 ? 'success' : 'danger'}>
+              {(totals.savingsRate ?? 0) >= 0 ? '+' : ''}
+              {Number(totals.savingsRate ?? 0).toFixed(1)}% Savings Rate
+            </Badge>
           </div>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">

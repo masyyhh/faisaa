@@ -76,19 +76,29 @@ export async function processDueRecurringForUser(userId: string): Promise<Proces
       const nextDate = advanceNextOccurrence(item.nextOccurrence, item.frequency);
       const willDeactivate = item.endDate ? nextDate > item.endDate : false;
       const currency = item.currency || item.account?.currency || 'MVR';
-      const exchangeRateUsed = item.user?.usdToMvrRate || 15.42;
+      const accCurrency = item.account?.currency || 'MVR';
+      const exchangeRateUsed = Number(item.user?.usdToMvrRate || 15.42);
+      let balanceDelta = item.amount;
+      if (currency !== accCurrency) {
+        balanceDelta =
+          currency === 'USD' && accCurrency === 'MVR'
+            ? Number((item.amount * exchangeRateUsed).toFixed(2))
+            : exchangeRateUsed > 0
+            ? Number((item.amount / exchangeRateUsed).toFixed(2))
+            : item.amount;
+      }
 
       const result = await prisma.$transaction(async (tx) => {
         // 1. Update account balance
         if (item.type === 'INCOME') {
           await tx.account.update({
             where: { id: item.accountId },
-            data: { balance: { increment: item.amount } },
+            data: { balance: { increment: balanceDelta } },
           });
         } else {
           await tx.account.update({
             where: { id: item.accountId },
-            data: { balance: { decrement: item.amount } },
+            data: { balance: { decrement: balanceDelta } },
           });
         }
 
