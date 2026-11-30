@@ -118,6 +118,13 @@ export default function AppLayout() {
   const lastHiddenTime = useRef<number>(0);
 
   useEffect(() => {
+    // Safety check: standard web browsers (Firefox, Chrome on laptop) must never be locked
+    if (!isPwaStandalone()) {
+      setIsLocked(false);
+    }
+  }, []);
+
+  useEffect(() => {
     const handleVisibility = () => {
       // Security auto-lock runs exclusively on installed PWA mobile version
       if (!isPwaStandalone()) return;
@@ -326,7 +333,7 @@ export default function AppLayout() {
   const notifList = Array.isArray(notifications) ? notifications : [];
   const resultsList = Array.isArray(searchResults) ? searchResults : [];
 
-  if (isLocked && typeof window !== 'undefined' && localStorage.getItem('faisaa_pin_hash')) {
+  if (isPwaStandalone() && isLocked && typeof window !== 'undefined' && localStorage.getItem('faisaa_pin_hash')) {
     return <PrivacyLockScreen onUnlock={() => setIsLocked(false)} onLogout={logout} />;
   }
 

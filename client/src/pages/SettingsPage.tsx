@@ -116,6 +116,10 @@ export default function SettingsPage() {
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
 
+  // Manual Telegram User ID State
+  const [manualChatId, setManualChatId] = useState(user?.telegramChatId || '');
+  const [savingManualChatId, setSavingManualChatId] = useState(false);
+
   // Delete Account State
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
@@ -280,6 +284,28 @@ export default function SettingsPage() {
 
     return () => clearInterval(interval);
   }, [linkingCode, addToast, refreshUser, triggerDataRefresh]);
+
+  const handleSaveManualChatId = async () => {
+    if (!manualChatId.trim()) {
+      addToast('Please enter your numeric Telegram User ID.', 'error');
+      return;
+    }
+    setSavingManualChatId(true);
+    try {
+      await updateProfile({
+        telegramChatId: manualChatId.trim(),
+        telegramEnabled: true,
+      });
+      setProfileForm((prev) => ({ ...prev, telegramChatId: manualChatId.trim() }));
+      addToast('Telegram User ID linked successfully!', 'success');
+      refreshUser();
+      triggerDataRefresh();
+    } catch (err: any) {
+      addToast(err.response?.data?.message || 'Failed to link User ID.', 'error');
+    } finally {
+      setSavingManualChatId(false);
+    }
+  };
 
   const handleSavePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1066,6 +1092,33 @@ export default function SettingsPage() {
                   ? 'Regenerate Code'
                   : 'Generate Link Code'}
               </Button>
+            </div>
+
+            {/* Direct Manual Telegram User ID Input */}
+            <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold text-white">Direct Connect via User ID</p>
+                <p className="text-[11px] text-zinc-400">
+                  Already have your numeric User ID from @userinfobot? Enter it directly:
+                </p>
+              </div>
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <input
+                  type="text"
+                  placeholder="e.g. 123456789"
+                  value={manualChatId}
+                  onChange={(e) => setManualChatId(e.target.value.trim())}
+                  className="px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.1] text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500 w-full sm:w-44 font-mono"
+                />
+                <Button
+                  size="sm"
+                  loading={savingManualChatId}
+                  onClick={handleSaveManualChatId}
+                  className="shrink-0"
+                >
+                  Connect ID
+                </Button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
