@@ -23,6 +23,7 @@ import {
   Menu,
   Coins,
   ShoppingCart,
+  WifiOff,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api, { Notification, Transaction } from '../services/api';
@@ -100,6 +101,19 @@ export default function AppLayout() {
   const [searchResults, setSearchResults] = useState<Transaction[]>([]);
   const [searching, setSearching] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const [isOffline, setIsOffline] = useState(typeof navigator !== 'undefined' ? !navigator.onLine : false);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
 
   useEffect(() => {
@@ -314,6 +328,14 @@ export default function AppLayout() {
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 pb-24 lg:pb-8">
+        {/* Offline Notification Banner */}
+        {isOffline && (
+          <div className="bg-amber-500/20 border-b border-amber-500/30 text-amber-300 px-3 py-1.5 text-xs font-medium text-center flex items-center justify-center gap-2 z-40 sticky top-0 backdrop-blur-md">
+            <WifiOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>Offline mode — Viewing cached financial data.</span>
+          </div>
+        )}
+
         {/* Minimalist Top Bar */}
         <header className="h-14 sticky top-0 z-30 backdrop-blur-md bg-[#090A0F]/85 border-b border-white/[0.06] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4">
           {/* Mobile Menu Trigger & Brand */}
