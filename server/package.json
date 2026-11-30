@@ -10,6 +10,7 @@
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "prisma:generate": "npx prisma generate",
+    "prisma:validate": "npx prisma validate",
     "prisma:push": "npx prisma db push",
     "prisma:migrate": "npx prisma migrate dev --name init",
     "prisma:deploy": "npx prisma migrate deploy",
