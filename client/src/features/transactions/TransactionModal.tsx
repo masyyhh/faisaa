@@ -15,6 +15,7 @@ import { Modal, Button } from '../../components/ui';
 import api, { Account, Category, CategoryPrediction } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { detectCategoryFromPayee, type CategorySuggestion } from '../../utils/categoryMatcher';
+import { triggerHaptic } from '../../utils/haptics';
 
 function toLocalDateString(d: Date | string = new Date()): string {
   const date = new Date(d);
@@ -171,6 +172,7 @@ export default function TransactionModal() {
   };
 
   const handleTypeSwitch = (nextType: 'INCOME' | 'EXPENSE' | 'TRANSFER') => {
+    triggerHaptic('light');
     setType(nextType);
     setSuggestedCategory(null);
     setIsSuggestionConfirmed(false);
@@ -230,9 +232,11 @@ export default function TransactionModal() {
         addToast('Transaction added (& Telegram alert dispatched)!', 'success');
       }
 
+      triggerHaptic('success');
       triggerDataRefresh();
       closeTransactionModal();
     } catch (err: any) {
+      triggerHaptic('warning');
       setError(err.response?.data?.message || 'Failed to save transaction.');
     } finally {
       setSubmitting(false);

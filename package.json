@@ -13,6 +13,7 @@
     "start": "NODE_ENV=production npm --prefix server start",
     "db:sqlite": "node scripts/use-db.mjs sqlite",
     "db:postgres": "node scripts/use-db.mjs postgres",
+    "db:backup": "node scripts/backup.mjs",
     "prisma:generate": "npm --prefix server run prisma:generate",
     "prisma:validate": "npm --prefix server run prisma:validate",
     "prisma:push": "npm --prefix server run prisma:push",
@@ -24,5 +25,8 @@
     "docker:build": "docker build -t faisaa:latest .",
     "docker:up": "docker compose up -d",
     "docker:down": "docker compose down"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1181.0"
   }
 }
