@@ -28,6 +28,7 @@ import {
   SkeletonTable,
   AnimatedNumber,
   InstitutionLogo,
+  SwipeableTransactionCard,
 } from '../components/ui';
 import { formatCurrency, formatDate, DynamicIcon } from '../utils/formatters';
 
@@ -641,120 +642,126 @@ export default function TransactionsPage() {
                 </table>
               </div>
 
-              {/* Mobile Card Feed View */}
+              {/* Mobile Card Feed View with Swipe-to-Action */}
               <div className="md:hidden divide-y divide-white/[0.05]">
                 {transactions.map((tx) => (
-                  <div key={tx.id} className="p-3.5 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div
-                          className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border border-white/[0.06]"
-                          style={{
-                            backgroundColor: `${tx.category?.color || '#6366F1'}15`,
-                            color: tx.category?.color || '#818CF8',
-                          }}
-                        >
-                          <DynamicIcon name={tx.category?.icon || 'tag'} className="w-3.5 h-3.5" />
+                  <SwipeableTransactionCard
+                    key={tx.id}
+                    onEdit={() => openTransactionModal(tx.type, tx)}
+                    onDelete={() => setDeleteTarget(tx)}
+                  >
+                    <div className="p-3.5 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border border-white/[0.06]"
+                            style={{
+                              backgroundColor: `${tx.category?.color || '#6366F1'}15`,
+                              color: tx.category?.color || '#818CF8',
+                            }}
+                          >
+                            <DynamicIcon name={tx.category?.icon || 'tag'} className="w-3.5 h-3.5" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-medium text-white text-xs truncate flex items-center gap-1.5">
+                              {tx.payee}
+                              {tx.isRecurring && (
+                                <span title="Recurring" className="shrink-0">
+                                  <Repeat className="w-3 h-3 text-indigo-400" />
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-[11px] text-zinc-500 tabular-nums">
+                              {formatDate(tx.date, user?.dateFormat)}
+                            </p>
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <p className="font-medium text-white text-xs truncate flex items-center gap-1.5">
-                            {tx.payee}
-                            {tx.isRecurring && (
-                              <span title="Recurring" className="shrink-0">
-                                <Repeat className="w-3 h-3 text-indigo-400" />
-                              </span>
-                            )}
-                          </p>
-                          <p className="text-[11px] text-zinc-500 tabular-nums">
-                            {formatDate(tx.date, user?.dateFormat)}
-                          </p>
+
+                        <div className="text-right shrink-0">
+                          <span
+                            className={`font-semibold text-xs tabular-nums ${
+                              tx.type === 'INCOME'
+                                ? 'text-emerald-400'
+                                : tx.type === 'EXPENSE'
+                                ? 'text-white'
+                                : 'text-indigo-400'
+                            }`}
+                          >
+                            <AnimatedNumber
+                              value={tx.amount}
+                              prefix={tx.type === 'INCOME' ? '+' : tx.type === 'EXPENSE' ? '-' : ''}
+                              currency={tx.currency || tx.account?.currency || currency}
+                              hide={hide}
+                            />
+                          </span>
                         </div>
                       </div>
 
-                      <div className="text-right shrink-0">
-                        <span
-                          className={`font-semibold text-xs tabular-nums ${
-                            tx.type === 'INCOME'
-                              ? 'text-emerald-400'
-                              : tx.type === 'EXPENSE'
-                              ? 'text-white'
-                              : 'text-indigo-400'
-                          }`}
-                        >
-                          <AnimatedNumber
-                            value={tx.amount}
-                            prefix={tx.type === 'INCOME' ? '+' : tx.type === 'EXPENSE' ? '-' : ''}
-                            currency={tx.currency || tx.account?.currency || currency}
-                            hide={hide}
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <Badge variant="default" className="text-[10px] py-0.5 px-1.5">
+                          {tx.category?.name || tx.type}
+                        </Badge>
+                        <span className="inline-flex items-center gap-1 text-zinc-400 px-1.5 py-0.5 rounded-md bg-white/[0.03] border border-white/[0.06] text-[10px]">
+                          <InstitutionLogo
+                            institution={tx.account?.institution}
+                            accountName={tx.account?.name}
+                            icon={tx.account?.icon}
+                            color={tx.account?.color}
+                            size="xs"
                           />
+                          {tx.account?.name}
+                          {tx.transferToAccount && ` → ${tx.transferToAccount.name}`}
                         </span>
+                        {tx.tags && tx.tags.map((tg) => (
+                          <span
+                            key={tg}
+                            className="px-1.5 py-0.2 rounded-md bg-indigo-500/10 text-indigo-400 text-[10px]"
+                          >
+                            #{tg}
+                          </span>
+                        ))}
+                      </div>
+
+                      {tx.description && (
+                        <p className="text-xs text-zinc-400 bg-white/[0.02] p-2 rounded-lg border border-white/[0.04]">
+                          {tx.description}
+                        </p>
+                      )}
+
+                      <div className="flex items-center justify-between pt-1 border-t border-white/[0.04]">
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => setDetailTx(tx)}
+                            className="px-2.5 py-1 rounded-lg text-zinc-400 hover:text-white bg-white/[0.03] text-xs flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <Eye className="w-3 h-3" /> Details
+                          </button>
+                          <button
+                            onClick={() => openTransactionModal(tx.type, tx)}
+                            className="px-2.5 py-1 rounded-lg text-zinc-400 hover:text-indigo-400 bg-white/[0.03] text-xs flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <Edit3 className="w-3 h-3" /> Edit
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => handleDuplicate(tx.id)}
+                            className="p-1.5 rounded-lg text-zinc-400 hover:text-emerald-400 bg-white/[0.03] cursor-pointer transition-colors"
+                            title="Duplicate"
+                          >
+                            <Copy className="w-3 h-3" />
+                          </button>
+                          <button
+                            onClick={() => setDeleteTarget(tx)}
+                            className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-400 bg-rose-500/10 cursor-pointer transition-colors"
+                            title="Delete"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
                       </div>
                     </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      <Badge variant="default" className="text-[10px] py-0.5 px-1.5">
-                        {tx.category?.name || tx.type}
-                      </Badge>
-                      <span className="inline-flex items-center gap-1 text-zinc-400 px-1.5 py-0.5 rounded-md bg-white/[0.03] border border-white/[0.06] text-[10px]">
-                        <InstitutionLogo
-                          institution={tx.account?.institution}
-                          accountName={tx.account?.name}
-                          icon={tx.account?.icon}
-                          color={tx.account?.color}
-                          size="xs"
-                        />
-                        {tx.account?.name}
-                        {tx.transferToAccount && ` → ${tx.transferToAccount.name}`}
-                      </span>
-                      {tx.tags && tx.tags.map((tg) => (
-                        <span
-                          key={tg}
-                          className="px-1.5 py-0.2 rounded-md bg-indigo-500/10 text-indigo-400 text-[10px]"
-                        >
-                          #{tg}
-                        </span>
-                      ))}
-                    </div>
-
-                    {tx.description && (
-                      <p className="text-xs text-zinc-400 bg-white/[0.02] p-2 rounded-lg border border-white/[0.04]">
-                        {tx.description}
-                      </p>
-                    )}
-
-                    <div className="flex items-center justify-between pt-1 border-t border-white/[0.04]">
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => setDetailTx(tx)}
-                          className="px-2.5 py-1 rounded-lg text-zinc-400 hover:text-white bg-white/[0.03] text-xs flex items-center gap-1 cursor-pointer transition-colors"
-                        >
-                          <Eye className="w-3 h-3" /> Details
-                        </button>
-                        <button
-                          onClick={() => openTransactionModal(tx.type, tx)}
-                          className="px-2.5 py-1 rounded-lg text-zinc-400 hover:text-indigo-400 bg-white/[0.03] text-xs flex items-center gap-1 cursor-pointer transition-colors"
-                        >
-                          <Edit3 className="w-3 h-3" /> Edit
-                        </button>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => handleDuplicate(tx.id)}
-                          className="p-1.5 rounded-lg text-zinc-400 hover:text-emerald-400 bg-white/[0.03] cursor-pointer transition-colors"
-                          title="Duplicate"
-                        >
-                          <Copy className="w-3 h-3" />
-                        </button>
-                        <button
-                          onClick={() => setDeleteTarget(tx)}
-                          className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-400 bg-rose-500/10 cursor-pointer transition-colors"
-                          title="Delete"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+                  </SwipeableTransactionCard>
                 ))}
               </div>
 

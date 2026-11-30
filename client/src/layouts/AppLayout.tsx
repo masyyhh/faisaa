@@ -30,6 +30,7 @@ import { useAuth } from '../context/AuthContext';
 import api, { Notification, Transaction } from '../services/api';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { triggerHaptic } from '../utils/haptics';
+import { PullToRefresh, PrivacyLockScreen } from '../components/ui';
 import TransactionModal from '../features/transactions/TransactionModal';
 import CurrencyExchangeModal from '../features/exchange/CurrencyExchangeModal';
 
@@ -89,6 +90,8 @@ export default function AppLayout() {
     openTransactionModal,
     openExchangeModal,
     refreshTrigger,
+    refreshUser,
+    triggerDataRefresh,
   } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -105,6 +108,29 @@ export default function AppLayout() {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [isOffline, setIsOffline] = useState(typeof navigator !== 'undefined' ? !navigator.onLine : false);
+
+  const [isLocked, setIsLocked] = useState(() => {
+    return typeof window !== 'undefined' && !!localStorage.getItem('faisaa_pin_hash');
+  });
+  const lastHiddenTime = useRef<number>(0);
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      const hasPin = !!localStorage.getItem('faisaa_pin_hash');
+      if (!hasPin) return;
+
+      if (document.visibilityState === 'hidden') {
+        lastHiddenTime.current = Date.now();
+      } else if (document.visibilityState === 'visible') {
+        if (Date.now() - lastHiddenTime.current > 30000) {
+          setIsLocked(true);
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, []);
 
   useEffect(() => {
     const handleOnline = () => setIsOffline(false);
@@ -273,9 +299,20 @@ export default function AppLayout() {
     await updateProfile({ theme: nextTheme });
   };
 
+  const handlePullRefresh = async () => {
+    await Promise.all([
+      refreshUser().catch(() => {}),
+      triggerDataRefresh(),
+    ]);
+  };
+
   const liveRate = Number(user?.usdToMvrRate || 18.45).toFixed(2);
   const notifList = Array.isArray(notifications) ? notifications : [];
   const resultsList = Array.isArray(searchResults) ? searchResults : [];
+
+  if (isLocked && typeof window !== 'undefined' && localStorage.getItem('faisaa_pin_hash')) {
+    return <PrivacyLockScreen onUnlock={() => setIsLocked(false)} onLogout={logout} />;
+  }
 
   return (
     <div className="min-h-screen flex bg-[#090A0F] text-white">
@@ -563,7 +600,9 @@ export default function AppLayout() {
 
         {/* Main Page Outlet */}
         <main className="flex-1 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 max-w-6xl w-full mx-auto">
-          <Outlet />
+          <PullToRefresh onRefresh={handlePullRefresh}>
+            <Outlet />
+          </PullToRefresh>
         </main>
       </div>
 

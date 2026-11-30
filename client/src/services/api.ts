@@ -1,4 +1,5 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios';
+import { saveOfflineCache, getOfflineCache } from '../utils/offlineCache';
 
 export interface User {
   id: string;
@@ -517,11 +518,36 @@ const processQueue = (error: any, token: string | null = null) => {
   failedQueue = [];
 };
 
-// Response Interceptor: Dual-Token Silent Refresh on 401
+// Response Interceptor: Dual-Token Silent Refresh on 401 & Persistent Offline Cache
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (response.config.method?.toLowerCase() === 'get' && response.status === 200) {
+      saveOfflineCache(response.config.url, response.data);
+    }
+    return response;
+  },
   async (error) => {
     const originalRequest = error.config;
+
+    // Return cached read snapshot if network dropped
+    const isNetworkError =
+      !error.response ||
+      error.code === 'ERR_NETWORK' ||
+      error.code === 'ECONNABORTED' ||
+      (typeof navigator !== 'undefined' && !navigator.onLine);
+
+    if (isNetworkError && originalRequest?.method?.toLowerCase() === 'get') {
+      const cached = getOfflineCache(originalRequest.url);
+      if (cached) {
+        return Promise.resolve({
+          data: cached,
+          status: 200,
+          statusText: 'OK (Offline Cache)',
+          headers: {},
+          config: originalRequest,
+        });
+      }
+    }
 
     // Do not attempt refresh on auth endpoints to prevent loops
     const isAuthEndpoint =
