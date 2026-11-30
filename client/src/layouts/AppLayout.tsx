@@ -25,6 +25,7 @@ import {
   ShoppingCart,
   WifiOff,
   Download,
+  Lock,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api, { Notification, Transaction } from '../services/api';
@@ -128,8 +129,18 @@ export default function AppLayout() {
       }
     };
 
+    const handleManualLock = () => {
+      if (typeof window !== 'undefined' && localStorage.getItem('faisaa_pin_hash')) {
+        setIsLocked(true);
+      }
+    };
+
     document.addEventListener('visibilitychange', handleVisibility);
-    return () => document.removeEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('faisaa:lock', handleManualLock);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('faisaa:lock', handleManualLock);
+    };
   }, []);
 
   useEffect(() => {
@@ -707,12 +718,26 @@ export default function AppLayout() {
                   </div>
                 </div>
               </div>
-              <button
-                onClick={logout}
-                className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 text-xs font-medium transition-colors cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" /> Sign Out
-              </button>
+              <div className="flex items-center gap-2">
+                {typeof window !== 'undefined' && localStorage.getItem('faisaa_pin_hash') && (
+                  <button
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setMobileMenuOpen(false);
+                      setIsLocked(true);
+                    }}
+                    className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-indigo-500/10 text-indigo-400 hover:bg-indigo-500/20 text-xs font-medium transition-colors cursor-pointer"
+                  >
+                    <Lock className="w-3.5 h-3.5" /> Lock App
+                  </button>
+                )}
+                <button
+                  onClick={logout}
+                  className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 text-xs font-medium transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" /> Sign Out
+                </button>
+              </div>
             </div>
           </div>
         </div>

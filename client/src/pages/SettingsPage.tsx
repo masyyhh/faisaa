@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   User,
   Lock,
@@ -28,7 +28,21 @@ import { CsvImportWizard } from '../features/transactions/CsvImportWizard';
 export default function SettingsPage() {
   const navigate = useNavigate();
   const { user, updateProfile, deleteAccount, addToast, triggerDataRefresh, refreshUser } = useAuth();
-  const [activeTab, setActiveTab] = useState('PROFILE');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlTab = (searchParams.get('tab') || '').toUpperCase();
+  const validTabs = ['PROFILE', 'SECURITY', 'CATEGORIES', 'NOTIFICATIONS', 'DATA'];
+  const [activeTab, setActiveTabState] = useState(validTabs.includes(urlTab) ? urlTab : 'PROFILE');
+
+  const setActiveTab = (tabId: string) => {
+    setActiveTabState(tabId);
+    setSearchParams({ tab: tabId.toLowerCase() }, { replace: true });
+  };
+
+  useEffect(() => {
+    if (urlTab && validTabs.includes(urlTab) && urlTab !== activeTab) {
+      setActiveTabState(urlTab);
+    }
+  }, [urlTab]);
 
   // Profile State
   const [profileForm, setProfileForm] = useState<{
@@ -633,17 +647,29 @@ export default function SettingsPage() {
             </div>
 
             {pinEnabled ? (
-              <div className="pt-2 flex items-center justify-between border-t border-white/[0.06]">
+              <div className="pt-2 space-y-3 border-t border-white/[0.06]">
                 <p className="text-xs text-zinc-300">
-                  Passcode lock is active. You will be prompted for your PIN when reopening Faisaa.
+                  Passcode lock is active. You will be prompted for your PIN when reopening Faisaa or returning from background.
                 </p>
-                <button
-                  type="button"
-                  onClick={handleRemovePin}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 border border-rose-500/20 transition-colors cursor-pointer"
-                >
-                  Disable Passcode
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.dispatchEvent(new CustomEvent('faisaa:lock'));
+                      addToast('App locked!', 'info');
+                    }}
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/10 border border-indigo-500/20 transition-colors cursor-pointer"
+                  >
+                    Test Lock Now
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRemovePin}
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 border border-rose-500/20 transition-colors cursor-pointer"
+                  >
+                    Disable Passcode
+                  </button>
+                </div>
               </div>
             ) : (
               <form onSubmit={handleSetPin} className="space-y-3 pt-2 border-t border-white/[0.06]">

@@ -6,14 +6,22 @@ import { registerSW } from 'virtual:pwa-register';
 
 // Register PWA service worker with auto-update
 if ('serviceWorker' in navigator) {
-  registerSW({
+  const updateSW = registerSW({
     immediate: true,
+    onNeedRefresh() {
+      // Automatically activate new service worker and reload assets
+      updateSW(true);
+    },
     onRegisteredSW(_swScriptUrl, registration) {
       if (registration) {
-        // Periodically check for updates every 60 minutes
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            registration.update().catch(() => {});
+          }
+        });
         setInterval(() => {
           registration.update().catch(() => {});
-        }, 60 * 60 * 1000);
+        }, 15 * 60 * 1000);
       }
     },
   });
