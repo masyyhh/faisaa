@@ -23,7 +23,6 @@ import { useAuth } from '../context/AuthContext';
 import api, { Category } from '../services/api';
 import { Card, Button, Badge, Modal } from '../components/ui';
 import { DynamicIcon } from '../utils/formatters';
-import { isPwaStandalone } from '../utils/pwa';
 import { CsvImportWizard } from '../features/transactions/CsvImportWizard';
 
 export default function SettingsPage() {
@@ -108,13 +107,6 @@ export default function SettingsPage() {
     confirmPassword: '',
   });
   const [savingPw, setSavingPw] = useState(false);
-
-  // Mobile App Passcode / Privacy Lock State
-  const [pinEnabled, setPinEnabled] = useState(
-    typeof window !== 'undefined' ? !!localStorage.getItem('faisaa_pin_hash') : false
-  );
-  const [newPin, setNewPin] = useState('');
-  const [confirmPin, setConfirmPin] = useState('');
 
   // Manual Telegram User ID State
   const [manualChatId, setManualChatId] = useState(user?.telegramChatId || '');
@@ -326,36 +318,6 @@ export default function SettingsPage() {
     } finally {
       setSavingPw(false);
     }
-  };
-
-  const handleSetPin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newPin.length !== 4 || !/^\d{4}$/.test(newPin)) {
-      addToast('PIN must be exactly 4 numeric digits.', 'error');
-      return;
-    }
-    if (newPin !== confirmPin) {
-      addToast('PINs do not match.', 'error');
-      return;
-    }
-
-    const encoder = new TextEncoder();
-    const data = encoder.encode(`faisaa_salt_${newPin}`);
-    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    const pinHash = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-
-    localStorage.setItem('faisaa_pin_hash', pinHash);
-    setPinEnabled(true);
-    setNewPin('');
-    setConfirmPin('');
-    addToast('Security Passcode enabled successfully!', 'success');
-  };
-
-  const handleRemovePin = () => {
-    localStorage.removeItem('faisaa_pin_hash');
-    setPinEnabled(false);
-    addToast('Security Passcode disabled.', 'info');
   };
 
   const handleDeleteAccount = async (e: React.FormEvent) => {
@@ -650,105 +612,6 @@ export default function SettingsPage() {
                 Update Password
               </Button>
             </form>
-          </Card>
-
-          {/* Mobile Passcode & Privacy Lock Card */}
-          <Card className="space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 shrink-0">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-base font-bold text-white">Security Passcode</h3>
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-400 border border-indigo-500/25">
-                      Installed PWA Only
-                    </span>
-                  </div>
-                  <p className="text-xs text-zinc-400 mt-0.5">
-                    Locks Faisaa with a 4-digit PIN when switching apps or reopening from your phone's Home Screen.
-                  </p>
-                </div>
-              </div>
-              {pinEnabled && (
-                <Badge variant="success" className="shrink-0 text-[10px]">
-                  Active
-                </Badge>
-              )}
-            </div>
-
-            {!isPwaStandalone() && (
-              <div className="p-2.5 rounded-lg bg-indigo-500/5 border border-indigo-500/10 text-[11px] text-zinc-400 flex items-start gap-2">
-                <span className="text-indigo-400 font-bold shrink-0">💡</span>
-                <span>
-                  This lock runs exclusively when you open Faisaa from your phone's Home Screen (PWA mode). Standard desktop or mobile browser tabs stay unlocked.
-                </span>
-              </div>
-            )}
-
-            {pinEnabled ? (
-              <div className="pt-2 space-y-3 border-t border-white/[0.06]">
-                <p className="text-xs text-zinc-300">
-                  Passcode lock is active. You will be prompted for your PIN when reopening Faisaa or returning from background.
-                </p>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      window.dispatchEvent(new CustomEvent('faisaa:lock'));
-                      addToast('App locked!', 'info');
-                    }}
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/10 border border-indigo-500/20 transition-colors cursor-pointer"
-                  >
-                    Test Lock Now
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleRemovePin}
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 border border-rose-500/20 transition-colors cursor-pointer"
-                  >
-                    Disable Passcode
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleSetPin} className="space-y-3 pt-2 border-t border-white/[0.06]">
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs text-slate-300 mb-1">New 4-Digit PIN</label>
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={4}
-                      pattern="[0-9]{4}"
-                      placeholder="••••"
-                      value={newPin}
-                      onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                      className="w-full text-center tracking-widest text-lg font-bold px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.1] text-white focus:outline-none focus:border-indigo-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-slate-300 mb-1">Confirm PIN</label>
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={4}
-                      pattern="[0-9]{4}"
-                      placeholder="••••"
-                      value={confirmPin}
-                      onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                      className="w-full text-center tracking-widest text-lg font-bold px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.1] text-white focus:outline-none focus:border-indigo-500"
-                    />
-                  </div>
-                </div>
-                <div className="flex justify-end">
-                  <Button type="submit" disabled={newPin.length !== 4 || confirmPin.length !== 4}>
-                    Enable Passcode Lock
-                  </Button>
-                </div>
-              </form>
-            )}
           </Card>
 
           {/* Danger Zone: Permanently Delete Account */}

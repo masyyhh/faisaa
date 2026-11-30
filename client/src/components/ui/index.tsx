@@ -326,4 +326,3 @@ export { SankeyDiagram } from './SankeyDiagram';
 export type { SankeyDiagramProps, SankeyNode, SankeyFlow } from './SankeyDiagram';
 export { PullToRefresh } from './PullToRefresh';
 export { SwipeableTransactionCard } from './SwipeableTransactionCard';
-export { PrivacyLockScreen } from './PrivacyLockScreen';
