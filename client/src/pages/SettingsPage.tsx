@@ -23,6 +23,7 @@ import { useAuth } from '../context/AuthContext';
 import api, { Category } from '../services/api';
 import { Card, Button, Badge, Modal } from '../components/ui';
 import { DynamicIcon } from '../utils/formatters';
+import { isPwaStandalone } from '../utils/pwa';
 import { CsvImportWizard } from '../features/transactions/CsvImportWizard';
 
 export default function SettingsPage() {
@@ -633,9 +634,14 @@ export default function SettingsPage() {
                   <ShieldCheck className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-white">Security Passcode (PWA Lock)</h3>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-bold text-white">Security Passcode</h3>
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-400 border border-indigo-500/25">
+                      Installed PWA Only
+                    </span>
+                  </div>
                   <p className="text-xs text-zinc-400 mt-0.5">
-                    Locks Faisaa with a 4-digit PIN when switching apps or reopening from background.
+                    Locks Faisaa with a 4-digit PIN when switching apps or reopening from your phone's Home Screen.
                   </p>
                 </div>
               </div>
@@ -645,6 +651,15 @@ export default function SettingsPage() {
                 </Badge>
               )}
             </div>
+
+            {!isPwaStandalone() && (
+              <div className="p-2.5 rounded-lg bg-indigo-500/5 border border-indigo-500/10 text-[11px] text-zinc-400 flex items-start gap-2">
+                <span className="text-indigo-400 font-bold shrink-0">💡</span>
+                <span>
+                  This lock runs exclusively when you open Faisaa from your phone's Home Screen (PWA mode). Standard desktop or mobile browser tabs stay unlocked.
+                </span>
+              </div>
+            )}
 
             {pinEnabled ? (
               <div className="pt-2 space-y-3 border-t border-white/[0.06]">

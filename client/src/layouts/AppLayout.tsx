@@ -31,6 +31,7 @@ import { useAuth } from '../context/AuthContext';
 import api, { Notification, Transaction } from '../services/api';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { triggerHaptic } from '../utils/haptics';
+import { isPwaStandalone } from '../utils/pwa';
 import { PullToRefresh, PrivacyLockScreen } from '../components/ui';
 import TransactionModal from '../features/transactions/TransactionModal';
 import CurrencyExchangeModal from '../features/exchange/CurrencyExchangeModal';
@@ -111,12 +112,16 @@ export default function AppLayout() {
   const [isOffline, setIsOffline] = useState(typeof navigator !== 'undefined' ? !navigator.onLine : false);
 
   const [isLocked, setIsLocked] = useState(() => {
-    return typeof window !== 'undefined' && !!localStorage.getItem('faisaa_pin_hash');
+    if (typeof window === 'undefined') return false;
+    return isPwaStandalone() && !!localStorage.getItem('faisaa_pin_hash');
   });
   const lastHiddenTime = useRef<number>(0);
 
   useEffect(() => {
     const handleVisibility = () => {
+      // Security auto-lock runs exclusively on installed PWA mobile version
+      if (!isPwaStandalone()) return;
+
       const hasPin = !!localStorage.getItem('faisaa_pin_hash');
       if (!hasPin) return;
 
@@ -719,7 +724,7 @@ export default function AppLayout() {
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                {typeof window !== 'undefined' && localStorage.getItem('faisaa_pin_hash') && (
+                {typeof window !== 'undefined' && isPwaStandalone() && localStorage.getItem('faisaa_pin_hash') && (
                   <button
                     onClick={() => {
                       triggerHaptic('light');
