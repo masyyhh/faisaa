@@ -23,6 +23,7 @@ import { useAuth } from '../context/AuthContext';
 import api, { Category } from '../services/api';
 import { Card, Button, Badge, Modal } from '../components/ui';
 import { DynamicIcon } from '../utils/formatters';
+import { CsvImportWizard } from '../features/transactions/CsvImportWizard';
 
 export default function SettingsPage() {
   const navigate = useNavigate();
@@ -107,11 +108,6 @@ export default function SettingsPage() {
     color: '#8B5CF6',
     icon: 'tag',
   });
-
-  // CSV Import State
-  const [csvPreviewRows, setCsvPreviewRows] = useState<Record<string, any>[]>([]);
-  const [csvErrors, setCsvErrors] = useState<string[]>([]);
-  const [importingCsv, setImportingCsv] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -358,137 +354,6 @@ export default function SettingsPage() {
       addToast('Full JSON backup downloaded!', 'success');
     } catch {
       addToast('JSON export failed.', 'error');
-    }
-  };
-
-  const handleCSVFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      const text = typeof evt.target?.result === 'string' ? evt.target.result : '';
-      if (!text) return;
-
-      // RFC 4180 compliant CSV parser supporting quotes, commas, and newlines inside fields
-      const rows: string[][] = [];
-      let currentRow: string[] = [];
-      let currentField = '';
-      let inQuotes = false;
-      let i = 0;
-
-      while (i < text.length) {
-        const char = text[i];
-        const nextChar = text[i + 1];
-
-        if (inQuotes) {
-          if (char === '"' && nextChar === '"') {
-            currentField += '"';
-            i += 2;
-            continue;
-          } else if (char === '"') {
-            inQuotes = false;
-            i++;
-            continue;
-          } else {
-            currentField += char;
-            i++;
-            continue;
-          }
-        } else {
-          if (char === '"') {
-            inQuotes = true;
-            i++;
-            continue;
-          } else if (char === ',') {
-            currentRow.push(currentField.trim());
-            currentField = '';
-            i++;
-            continue;
-          } else if (char === '\r') {
-            if (nextChar === '\n') i++;
-            currentRow.push(currentField.trim());
-            if (currentRow.some((f) => f.length > 0)) {
-              rows.push(currentRow);
-            }
-            currentRow = [];
-            currentField = '';
-            i++;
-            continue;
-          } else if (char === '\n') {
-            currentRow.push(currentField.trim());
-            if (currentRow.some((f) => f.length > 0)) {
-              rows.push(currentRow);
-            }
-            currentRow = [];
-            currentField = '';
-            i++;
-            continue;
-          } else {
-            currentField += char;
-            i++;
-            continue;
-          }
-        }
-      }
-
-      if (currentField.length > 0 || currentRow.length > 0) {
-        currentRow.push(currentField.trim());
-        if (currentRow.some((f) => f.length > 0)) {
-          rows.push(currentRow);
-        }
-      }
-
-      if (rows.length < 2) {
-        setCsvErrors(['CSV file must contain a header row and at least 1 data row.']);
-        setCsvPreviewRows([]);
-        return;
-      }
-
-      const headers = rows[0].map((h: string) => h.replace(/"/g, '').trim());
-      const requiredCols = ['Date', 'Payee', 'Amount'];
-      const missingCols = requiredCols.filter(
-        (req: string) => !headers.some((h: string) => h.toLowerCase() === req.toLowerCase())
-      );
-
-      const errs: string[] = [];
-      if (missingCols.length > 0) {
-        errs.push(`Missing required columns: ${missingCols.join(', ')}`);
-      }
-
-      const parsedRows = rows.slice(1).map((cols: string[], idx: number) => {
-        const rowObj: Record<string, any> = {};
-        headers.forEach((h: string, i: number) => {
-          rowObj[h] = cols[i] || '';
-        });
-        const amt = parseFloat(rowObj.Amount || rowObj.amount);
-        if (isNaN(amt) || amt <= 0) {
-          errs.push(`Row ${idx + 2}: Invalid amount "${rowObj.Amount || rowObj.amount}"`);
-        }
-        return rowObj;
-      });
-
-      setCsvErrors(errs);
-      setCsvPreviewRows(parsedRows);
-    };
-    reader.readAsText(file);
-  };
-
-  const handleConfirmCSVImport = async () => {
-    if (csvPreviewRows.length === 0) return;
-    setImportingCsv(true);
-    try {
-      const { data } = await api.post('/data/import/csv', {
-        rows: csvPreviewRows,
-      });
-      addToast(data.message || 'CSV imported!', 'success');
-      setCsvPreviewRows([]);
-      setCsvErrors([]);
-      triggerDataRefresh();
-    } catch (err: any) {
-      addToast(err.response?.data?.message || 'Import failed.', 'error');
-    } finally {
-      setImportingCsv(false);
     }
   };
 
@@ -1122,70 +987,17 @@ export default function SettingsPage() {
             </div>
           </Card>
 
-          {/* CSV Import Wizard */}
+          {/* Bank Statement & CSV Import Wizard */}
           <Card className="space-y-4">
-            <h3 className="text-base font-bold text-white">
-              CSV Transaction Import (With Validation & Preview)
-            </h3>
-            <p className="text-xs text-slate-400">
-              Upload a CSV containing columns: <code>Date, Type, Payee, Amount, Category</code>.
-            </p>
-
-            <input
-              type="file"
-              accept=".csv"
-              onChange={handleCSVFileSelect}
-              className="text-xs text-slate-400 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-emerald-600/20 file:text-emerald-300 hover:file:bg-emerald-600/30 cursor-pointer"
-            />
-
-            {csvErrors.length > 0 && (
-              <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200 space-y-1">
-                <p className="font-bold flex items-center gap-1">
-                  <AlertCircle className="w-4 h-4" /> Validation Warnings:
-                </p>
-                {csvErrors.map((e, i) => (
-                  <p key={i}>• {e}</p>
-                ))}
-              </div>
-            )}
-
-            {csvPreviewRows.length > 0 && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-emerald-400 font-semibold flex items-center gap-1">
-                    <CheckCircle2 className="w-4 h-4" /> {csvPreviewRows.length} rows ready to import
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="emerald"
-                    loading={importingCsv}
-                    onClick={handleConfirmCSVImport}
-                  >
-                    <Upload className="w-3.5 h-3.5" /> Confirm & Import Now
-                  </Button>
-                </div>
-                <div className="max-h-48 overflow-y-auto rounded-xl border border-white/[0.08]">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-white/[0.04] text-slate-400">
-                      <tr>
-                        <th className="p-2">Date</th>
-                        <th className="p-2">Payee</th>
-                        <th className="p-2">Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/[0.05]">
-                      {csvPreviewRows.slice(0, 8).map((r, idx) => (
-                        <tr key={idx}>
-                          <td className="p-2 text-slate-300">{r.Date || r.date}</td>
-                          <td className="p-2 text-white font-medium">{r.Payee || r.payee}</td>
-                          <td className="p-2 text-emerald-400">{r.Amount || r.amount}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
+            <div>
+              <h3 className="text-base font-bold text-white">
+                Bank Statement & CSV Import
+              </h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Import transactions directly from Bank of Maldives (BML), Maldives Islamic Bank (MIB), or standard CSV statement files with live preview, auto-categorization, and account selection.
+              </p>
+            </div>
+            <CsvImportWizard />
           </Card>
         </div>
       )}

@@ -152,10 +152,10 @@ export async function importCSVTransactions(req: Request, res: Response, next: N
       });
     }
 
-    if (rows.length > 500) {
+    if (rows.length > 2500) {
       return res.status(400).json({
         success: false,
-        message: 'CSV import is limited to 500 rows per batch for security.',
+        message: 'CSV import is limited to 2,500 rows per batch for security.',
       });
     }
 
@@ -183,19 +183,61 @@ export async function importCSVTransactions(req: Request, res: Response, next: N
     await prisma.$transaction(async (tx) => {
       for (const row of rows) {
         if (!row || typeof row !== 'object') continue;
-        const rawAmount = parseFloat(row.amount || row.Amount || 0);
-        const amount = Math.abs(rawAmount);
+
+        // Skip opening balance rows (e.g. MIB **B/F Balance)
+        const rawTypeStr = String(row.type || row.Type || row['TRANSACTION TYPE'] || row['Transaction Type'] || '').trim();
+        if (/b\/f balance|opening balance|^\*\*/i.test(rawTypeStr)) {
+          continue;
+        }
+
+        // Amount & Type parsing (support standard, BML Debit/Credit, and MIB signed Amount)
+        let amount = 0;
+        let type: TransactionType = 'EXPENSE';
+
+        if (row['Debit Amount'] !== undefined || row['Credit Amount'] !== undefined) {
+          const debit = parseFloat(String(row['Debit Amount'] || 0).replace(/["',$\s]/g, ''));
+          const credit = parseFloat(String(row['Credit Amount'] || 0).replace(/["',$\s]/g, ''));
+          if (debit > 0) {
+            amount = debit;
+            type = 'EXPENSE';
+          } else if (credit > 0) {
+            amount = credit;
+            type = 'INCOME';
+          }
+        } else if (row['AMOUNT'] !== undefined && row.amount === undefined && row.Amount === undefined) {
+          const rawMibAmt = parseFloat(String(row['AMOUNT']).replace(/["',$\s]/g, ''));
+          if (rawMibAmt < 0) {
+            amount = Math.abs(rawMibAmt);
+            type = 'EXPENSE';
+          } else if (rawMibAmt > 0) {
+            amount = rawMibAmt;
+            type = 'INCOME';
+          }
+        } else {
+          const rawAmount = parseFloat(String(row.amount || row.Amount || 0).replace(/["',$\s]/g, ''));
+          amount = Math.abs(rawAmount);
+          const rawType = String(row.type || row.Type || 'EXPENSE').toUpperCase();
+          type = ['INCOME', 'EXPENSE', 'TRANSFER'].includes(rawType)
+            ? (rawType as TransactionType)
+            : 'EXPENSE';
+        }
+
         // Enforce finite numeric bounds: ignore NaN, Infinity, zero or unrealistically large amounts
         if (!Number.isFinite(amount) || isNaN(amount) || amount <= 0 || amount > 100_000_000) {
           continue;
         }
 
-        const rawType = String(row.type || row.Type || 'EXPENSE').toUpperCase();
-        const type: TransactionType = ['INCOME', 'EXPENSE', 'TRANSFER'].includes(rawType)
-          ? (rawType as TransactionType)
-          : 'EXPENSE';
-        const payee = String(row.payee || row.Payee || row.Merchant || 'Imported Transaction').trim().slice(0, 120);
-        const rawDate = row.date || row.Date || new Date().toISOString();
+        const payee = String(
+          row.payee ||
+          row.Payee ||
+          row.Merchant ||
+          row['Transaction Description 2'] ||
+          row['Transaction Description 1'] ||
+          row['DESCRIPTION'] ||
+          'Imported Transaction'
+        ).trim().slice(0, 120);
+
+        const rawDate = row.date || row.Date || row['Posted Date'] || row['POSTED DATE'] || new Date().toISOString();
         const parsedDate = isNaN(Date.parse(rawDate)) ? new Date() : new Date(rawDate);
 
         const matchedAccount =
@@ -244,8 +286,8 @@ export async function importCSVTransactions(req: Request, res: Response, next: N
             currency,
             exchangeRateUsed: rate,
             payee,
-            description: row.description || row.Description || 'Imported statement transaction',
-            notes: row.notes || row.Notes || null,
+            description: row.description || row.Description || row['Transaction Code Description'] || row['TRANSACTION TYPE'] || 'Imported statement transaction',
+            notes: row.notes || row.Notes || (row.reference ? `Ref: ${row.reference}` : null),
             date: parsedDate,
             isRecurring: false,
           },

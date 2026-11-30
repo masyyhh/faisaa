@@ -13,9 +13,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Upload,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api, { Account, Category, Transaction, RecurringTransaction } from '../services/api';
+import { ImportCsvModal } from '../features/transactions/ImportCsvModal';
 import {
   Card,
   Button,
@@ -44,6 +46,7 @@ export default function TransactionsPage() {
 
   // Recurring processing state
   const [processingDue, setProcessingDue] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
 
   // Filter states
   const [search, setSearch] = useState(searchParams.get('search') || '');
@@ -256,6 +259,9 @@ export default function TransactionsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" size="sm" onClick={() => setImportModalOpen(true)}>
+            <Upload className="w-3.5 h-3.5" /> Import Statement
+          </Button>
           <Button variant="secondary" size="sm" onClick={handleExportCSV}>
             <Download className="w-3.5 h-3.5" /> Export CSV
           </Button>
@@ -1077,6 +1083,18 @@ export default function TransactionsPage() {
           deleteTarget?.amount,
           deleteTarget?.currency || deleteTarget?.account?.currency || currency
         )})? Your account balance will be automatically reversed.`}
+      />
+
+      {/* Bank Statement & CSV Import Modal */}
+      <ImportCsvModal
+        isOpen={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        onImportSuccess={() => {
+          loadTransactions();
+          loadMeta();
+          triggerDataRefresh();
+        }}
+        defaultAccountId={accountId !== 'ALL' ? accountId : undefined}
       />
     </div>
   );
