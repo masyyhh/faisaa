@@ -7,9 +7,28 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const schemaPath = path.join(rootDir, 'server', 'prisma', 'schema.prisma');
 
-const target = (process.argv[2] || '').toLowerCase();
-if (!['postgres', 'postgresql', 'sqlite'].includes(target)) {
-  console.error('Usage: node scripts/use-db.mjs <postgres|sqlite>');
+let target = (process.argv[2] || '').toLowerCase();
+
+if (!target || target === 'auto') {
+  let envContent = '';
+  const serverEnvPath = path.join(rootDir, 'server', '.env');
+  const rootEnvPath = path.join(rootDir, '.env');
+  if (fs.existsSync(serverEnvPath)) {
+    envContent = fs.readFileSync(serverEnvPath, 'utf8');
+  } else if (fs.existsSync(rootEnvPath)) {
+    envContent = fs.readFileSync(rootEnvPath, 'utf8');
+  }
+
+  const match = envContent.match(/DATABASE_URL=["']?(postgres|postgresql|file)/i);
+  if (match) {
+    target = match[1].toLowerCase().startsWith('file') ? 'sqlite' : 'postgres';
+    console.log(`🔍 Auto-detected database type from .env: "${target}"`);
+  } else {
+    target = 'sqlite';
+    console.log(`ℹ️ No DATABASE_URL found in .env; defaulting to "sqlite"`);
+  }
+} else if (!['postgres', 'postgresql', 'sqlite'].includes(target)) {
+  console.error('Usage: node scripts/use-db.mjs [auto|postgres|sqlite]');
   process.exit(1);
 }
 

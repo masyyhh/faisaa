@@ -37,9 +37,9 @@ jobs:
             echo "📦 Installing clean dependencies..."
             npm ci
 
-            echo "🔄 Applying Prisma PostgreSQL migrations..."
-            npm --prefix server run prisma:generate
-            npm --prefix server run prisma:deploy
+            echo "🔄 Synchronizing Prisma schema and applying database migrations..."
+            node scripts/use-db.mjs auto
+            npm --prefix server run prisma:deploy || npm --prefix server run prisma:push
 
             echo "🏗️ Compiling full production bundle (Client & Server)..."
             npm run build
