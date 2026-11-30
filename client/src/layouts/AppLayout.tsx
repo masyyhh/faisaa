@@ -399,7 +399,7 @@ export default function AppLayout() {
         {isOffline && (
           <div className="bg-amber-500/20 border-b border-amber-500/30 text-amber-300 px-3 py-1.5 text-xs font-medium text-center flex items-center justify-center gap-2 z-40 sticky top-0 backdrop-blur-md pt-[max(0.375rem,env(safe-area-inset-top))]">
             <WifiOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span>Offline mode — Viewing cached financial data.</span>
+            <span>You are offline — Reconnect to sync your latest data.</span>
           </div>
         )}
 
