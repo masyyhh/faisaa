@@ -162,15 +162,31 @@ if (fs.existsSync(clientIndexHtml)) {
     })
   );
 
+  // Never fall through missing hashed asset requests to index.html
+  app.use('/assets', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(404).type('text/plain').send('Asset not found');
+  });
+
   app.use(
     express.static(clientDistPath, {
       index: false,
       maxAge: '1h',
+      setHeaders: (res, filePath) => {
+        const base = path.basename(filePath);
+        if (base === 'sw.js' || base === 'registerSW.js' || base === 'manifest.webmanifest' || base.startsWith('workbox-')) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          res.setHeader('CDN-Cache-Control', 'no-store');
+          res.setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
+        }
+      },
     })
   );
 
   app.get('{*splat}', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('CDN-Cache-Control', 'no-store');
+    res.setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
     res.sendFile(clientIndexHtml);
   });
 }

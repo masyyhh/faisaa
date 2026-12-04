@@ -10,7 +10,8 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'banks/*.svg', 'banks/*.png'],
+      includeAssets: [],
+      includeManifestIcons: false,
       manifest: {
         name: 'Faisaa — Personal Finance & Wealth Tracker',
         short_name: 'Faisaa',
@@ -58,9 +59,11 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-        navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api/],
+        globPatterns: ['favicon.svg', 'apple-touch-icon.png', 'pwa-*.png', 'maskable-icon-*.png'],
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
+        navigateFallback: null,
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
